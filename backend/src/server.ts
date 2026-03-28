@@ -26,7 +26,7 @@ const startServer = async () => {
   if (RENDER_URL) {
     cron.schedule('*/10 * * * *', async () => {
       try {
-        await fetch(`${RENDER_URL}/health`);
+        await fetch(RENDER_URL);
         console.log('-> 🏓 Self-ping OK');
       } catch (error) {
         console.error('-> ⚠️ Self-ping failed:', error);

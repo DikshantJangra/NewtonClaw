@@ -95,7 +95,7 @@ EXAMPLE STRUCTURE:
 
     if (responseMessage.tool_calls) {
       for (const toolCall of responseMessage.tool_calls) {
-        const functionName = toolCall.function.name;
+        const functionName = toolCall.function.name as string;
         const functionArgs = JSON.parse(toolCall.function.arguments);
         
         console.log(`-> 🧠 Agent decided to use tool: ${functionName}`);
