@@ -19,13 +19,18 @@ export const generateAuthCode = async (telegramId: string) => {
     pendingAuths.delete(telegramId);
   }
 
+  const isDarwinArm64 = process.platform === 'darwin' && process.arch === 'arm64';
+  
+  if (!isDarwinArm64) {
+    throw new Error(`Newton School authentication currently only supports Apple Silicon Mac (darwin/arm64). Your current platform is ${process.platform}/${process.arch}. Please login on a Mac and sync your account.`);
+  }
+
   const { fakeHomePath, newtonMcpDir } = createFakeHome('newton-auth-');
   console.log(`-> [Auth] Created fake home at: ${fakeHomePath}`);
 
-  const mcpBinary = path.resolve(process.cwd(), 'node_modules', '.bin', 'newton-mcp');
   const transport = new StdioClientTransport({
-    command: mcpBinary,
-    args: [],
+    command: 'npx',
+    args: ['-y', '@newtonschool/newton-mcp@latest'],
     env: { ...process.env, HOME: fakeHomePath, USERPROFILE: fakeHomePath } as Record<string, string>
   });
 
