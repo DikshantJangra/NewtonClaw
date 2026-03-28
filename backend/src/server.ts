@@ -4,15 +4,19 @@ import cron from 'node-cron';
 import { connectDB } from './config/db.js';
 import { bot } from './bot/setup.js';
 import { setupLoginCommand } from './bot/commands/login.js';
+import { setupScheduleCommand } from './bot/commands/schedule.js';
+import { setupStartCommand } from './bot/commands/start.js';
+import { runZombieHunter } from './jobs/zombieHunter.js';
+import { McpPool } from './services/mcp/pool.js';
 
 const startServer = async () => {
   await connectDB();
 
-  setupLoginCommand(bot);
+  await runZombieHunter();
 
-  bot.command('start', (ctx) => {
-    ctx.reply('Welcome to NewtonClaw! 🦅\n\nType /login to connect your college account.');
-  });
+  setupStartCommand(bot);
+  setupLoginCommand(bot);
+  setupScheduleCommand(bot);
 
   bot.launch();
   console.log('-> 🤖 Telegram Bot is awake and listening...');
@@ -38,8 +42,15 @@ const startServer = async () => {
     console.log(`-> ⏰ Self-ping scheduled every 10 minutes`);
   }
 
-  process.once('SIGINT', () => bot.stop('SIGINT'));
-  process.once('SIGTERM', () => bot.stop('SIGTERM'));
+  const shutdown = async (signal: string) => {
+    console.log(`\nReceived ${signal}. Shutting down gracefully...`);
+    bot.stop(signal);
+    await McpPool.getInstance().shutdownAll();
+    process.exit(0);
+  };
+
+  process.once('SIGINT', () => shutdown('SIGINT'));
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
 };
 
 startServer();

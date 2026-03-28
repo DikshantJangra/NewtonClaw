@@ -1,11 +1,11 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { createTempDir, readCredentials, cleanupTempDir } from '../../utils/tempEnv.js';
+import { createFakeHome, cleanupFakeHome, readCredentialsFromFakeHome } from '../../utils/tempEnv.js';
 
 interface PendingAuth {
   client: Client;
-  tempHome: string;
-  credsDir: string;
+  fakeHomePath: string;
+  newtonMcpDir: string;
 }
 
 const pendingAuths = new Map<string, PendingAuth>();
@@ -14,16 +14,16 @@ export const generateAuthCode = async (telegramId: string) => {
   const existing = pendingAuths.get(telegramId);
   if (existing) {
     try { await existing.client.close(); } catch (_) {}
-    cleanupTempDir(existing.tempHome);
+    cleanupFakeHome(existing.fakeHomePath);
     pendingAuths.delete(telegramId);
   }
 
-  const { tempHome, credsDir } = createTempDir('newton-auth-');
+  const { fakeHomePath, newtonMcpDir } = createFakeHome('newton-auth-');
 
   const transport = new StdioClientTransport({
     command: 'npx',
     args: ['-y', '@newtonschool/newton-mcp@latest'],
-    env: { ...process.env, NEWTON_MCP_HOME: tempHome } as Record<string, string>
+    env: { ...process.env, HOME: fakeHomePath, USERPROFILE: fakeHomePath } as Record<string, string>
   });
 
   const client = new Client({ name: 'NewtonClaw-Auth', version: '1.0.0' });
@@ -38,11 +38,11 @@ export const generateAuthCode = async (telegramId: string) => {
 
   if (!codeMatch) {
     await client.close();
-    cleanupTempDir(tempHome);
+    cleanupFakeHome(fakeHomePath);
     throw new Error(`Could not extract auth code. MCP said: ${errorText.slice(0, 200)}`);
   }
 
-  pendingAuths.set(telegramId, { client, tempHome, credsDir });
+  pendingAuths.set(telegramId, { client, fakeHomePath, newtonMcpDir });
   return { code: codeMatch[1], url: 'https://my.newtonschool.co/mcp/activate' };
 };
 
@@ -50,7 +50,7 @@ export const verifyAuthAndGetTokens = async (telegramId: string): Promise<Record
   const pending = pendingAuths.get(telegramId);
   if (!pending) return null;
 
-  const { client, tempHome, credsDir } = pending;
+  const { client, fakeHomePath, newtonMcpDir } = pending;
   const deadline = Date.now() + 90_000;
 
   try {
@@ -59,7 +59,7 @@ export const verifyAuthAndGetTokens = async (telegramId: string): Promise<Record
       const text = (result.content as Array<{ text: string }>)[0]?.text ?? '';
 
       if (!result.isError) {
-        return readCredentials();
+        return readCredentialsFromFakeHome(newtonMcpDir);
       }
 
       if (text.includes('not yet') || text.includes('Authentication in progress')) {
@@ -71,7 +71,7 @@ export const verifyAuthAndGetTokens = async (telegramId: string): Promise<Record
     }
   } finally {
     try { await client.close(); } catch (_) {}
-    cleanupTempDir(tempHome);
+    cleanupFakeHome(fakeHomePath);
     pendingAuths.delete(telegramId);
   }
 
