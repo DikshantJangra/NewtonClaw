@@ -28,9 +28,9 @@ export const setupLoginCommand = (bot: Telegraf<MyContext>) => {
           }
         }
       );
-    } catch (error) {
+    } catch (error: any) {
       console.error("Login Link Error:", error);
-      await ctx.telegram.editMessageText(ctx.chat!.id, msg.message_id, undefined, '❌ <b>Failed to generate login code.</b> Please try again later.', { parse_mode: 'HTML' });
+      await ctx.telegram.editMessageText(ctx.chat!.id, msg.message_id, undefined, `❌ <b>Failed to generate login code.</b>\n\n<i>Error: ${error.message || 'Unknown error'}</i>`, { parse_mode: 'HTML' });
     }
   });
 
