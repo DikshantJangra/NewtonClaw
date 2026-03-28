@@ -4,6 +4,7 @@ import cron from 'node-cron';
 import { connectDB } from './config/db.js';
 import { initializeBot } from './bot/index.js';
 import { runZombieHunter } from './jobs/zombieHunter.js';
+import { runPendingAssignmentsCron } from './jobs/pendingAssignments.js';
 import { McpPool } from './services/mcp/pool.js';
 
 const startServer = async () => {
@@ -12,6 +13,7 @@ const startServer = async () => {
   await runZombieHunter();
 
   const bot = await initializeBot();
+  runPendingAssignmentsCron(bot);
 
 
   // HTTP server so Render has a port to bind to

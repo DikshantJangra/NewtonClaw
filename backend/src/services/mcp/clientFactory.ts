@@ -15,7 +15,11 @@ export const executeToolForUser = async (user: any, toolName: string, args: any 
   });
 
   if (result.isError) {
-      throw new Error(`MCP Tool Error: ${JSON.stringify(result.content)}`);
+    const errorText = JSON.stringify(result.content);
+    if (errorText.includes('Authentication required') || errorText.includes('authenticate') || errorText.includes('401')) {
+      await pool.cleanupUser(user.telegramId.toString());
+    }
+    throw new Error(`MCP Tool Error: ${errorText}`);
   }
 
   return result.content;

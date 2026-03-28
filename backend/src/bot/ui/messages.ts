@@ -1,5 +1,6 @@
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { LLM_PROVIDERS, LlmProvider } from '../../services/llm/constants.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const ASSETS = {
@@ -11,7 +12,10 @@ export const UI_MESSAGES = {
   
   ONBOARDING_START: `🫴 <b>Welcome to NewtonClaw!</b>\n\nI’m an AI-powered companion designed to supercharge your Newton School experience. Let's get you set up in less than 60 seconds.\n\n<b>Step 1:</b> Please select your preferred AI Brain:`,
   
-  SELECT_LLM: (provider: string) => `✅ <b>Selected: ${provider.toUpperCase()} Brain</b>\n\nTo ensure your privacy and data security, NewtonClaw runs in your personal cloud. Please provide your API Key below.\n\n<i>(Note: This key is used locally and never stored on our central servers)</i>`,
+  SELECT_LLM: (providerId: LlmProvider) => {
+    const info = LLM_PROVIDERS[providerId];
+    return `✅ <b>Selected: ${info.name}</b>\n\n${info.description}\n\nTo ensure your privacy, NewtonClaw uses your personal API key. Please provide it below.\n\n<i>(Note: This key is used locally for your requests and never shared)</i>`;
+  },
   
   SELECT_CUSTOM: `⚙️ <b>Advanced Setup: Custom Endpoint</b>\n\nYou've chosen to use a custom or self-hosted AI provider. This is perfect for local LLMs or specific model providers.\n\n<b>Please reply with your Endpoint Base URL:</b>\n(e.g., <code>https://api.together.xyz/v1</code>)`,
   
@@ -19,13 +23,19 @@ export const UI_MESSAGES = {
   
   ERROR_GENERIC: `⚠️ <b>Something went sideways!</b>\n\nI encountered an unexpected error. Please try again or check your configuration settings.`,
   
-  ERROR_RATE_LIMIT: `🚫 <b>Rate Limit Reached</b>\n\nYour API key has hit its daily token limit.\n\n<b>Options:</b>\n• Upgrade your plan at your provider's billing page\n• Or swap in a fresh API key below`,
+  ERROR_RATE_LIMIT: (providerName: string, detail?: string) => `🚫 <b>${providerName} Rate Limit Reached</b>\n\n${detail || 'Your API key has hit its daily token limit.'}\n\n<b>Options:</b>\n• Switch to another provider (Ollama is free!)\n• Or swap in a fresh API key below`,
 
-  ERROR_INVALID_KEY: `🔴 <b>Broken API Key</b>\n\nYour API key was rejected by the provider. Please update it to continue.`,
+  ERROR_INVALID_KEY: (providerName: string) => `🔴 <b>Broken ${providerName} Key</b>\n\nYour API key was rejected. Please update it to continue.`,
 
   ERROR_CONTEXT_SIZE: `🧠 <b>Model Context Too Small</b>\n\nYour model doesn't have enough context window to handle this request.\n\n<b>Fix:</b> Switch to a larger model (e.g. <code>llama3.2:3b</code> or higher) and update your setup below.`,
   
   THINKING: `🧠 <b>Thinking...</b>`,
+  
+  CRON_SETUP: (enabled: boolean, hours: number) => `⏰ <b>NewtonClaw Proactive Suite</b>\n\nI can proactively monitor your portal and alert you before deadlines hit.\n\n<b>Status:</b> ${enabled ? '✅ Enabled' : '❌ Disabled'}\n<b>Threshold:</b> ${hours} hours before deadline\n\nConfigure your background alerts below:`,
+  CRON_UPDATED: `✅ <b>Settings Saved!</b>\n\nYour background monitor has been updated. I'll alert you if anything urgent pops up.`,
+  
+  LOGOUT_CONFIRM: `🔐 <b>Logout Confirmation</b>\n\nAre you sure you want to logout? This will wipe your Newton School access tokens from our session.\n\n<b>Note:</b> Your AI Provider settings (API Keys) will remain saved.`,
+  LOGOUT_SUCCESS: `👋 <b>Logged Out Successfully</b>\n\nYour Newton School session has been wiped. Type /login when you're ready to sync again.`,
 };
 
 export const DASHBOARD_ACTIONS = {

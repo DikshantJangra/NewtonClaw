@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import 'dotenv/config';
 
 import { input, select } from '@inquirer/prompts';
 import autocomplete from 'inquirer-autocomplete-standalone';
@@ -8,9 +9,13 @@ import figlet from "figlet";
 import { getLocalMcpClient } from './mcp.js';
 import { askBrain, checkModelToolSupport } from './llm.js';
 import { runOnboarding, loadConfig } from './onboarding.js';
+import { minimizeToolResult } from '../services/mcp/minimizer.js';
+import { connectDB } from '../config/db.js';
+import User from '../models/User.js';
 
 const SLASH_COMMANDS = [
     { name: '/mcp - Execute a tool manually', value: '/mcp' },
+    { name: '/cron - Manage proactive background jobs (Corn Jobs)', value: '/cron' },
     { name: '/bot - Launch NewtonClaw Telegram Bot', value: '/bot' },
     { name: '/engine - Change LLM provider/model', value: '/engine' },
     { name: '/models - Shortcut for /engine', value: '/models' },
@@ -42,6 +47,7 @@ const getToolsSchema = async (mcpClient: any) => {
 
 const startDiagnosticsAndOnboarding = async () => {
     let config = loadConfig();
+    await connectDB();
 
     if (!config) {
         config = await runOnboarding();
@@ -196,7 +202,7 @@ const CLAW_MESSAGES = [
     "Clawing at gravity... it seems upset.",
     "Running clawculations... numbers are scared.",
     "Claws out. Brain optional. Physics inevitable.",
-    "Scratching the surface of physics... aggressively.",
+    "Scratching the surface of newton... aggressively.",
     "Claw.exe has stopped obeying Newton."
 ];
 
@@ -221,24 +227,30 @@ const startCLI = async () => {
     console.log(chalk.italic.gray('Type / to see available commands or "exit" to close.\n'));
 
     // Build system message tailored to the mode
-    const nativeModeNote = supportsNativeTools
-        ? '' // Native tool calling handles it
-        : '\n- If you need to call a tool, respond with ONLY a raw JSON array. Do not say anything else. Example: [{"name":"get_courses","arguments":{}}]';
+    const buildSystemMessage = (nativeTools: boolean) => {
+        const toolManifest = tools.map((t: any) => {
+            const desc = t.function.description?.trim() || `Execute ${t.function.name}`;
+            const args = Object.keys(t.function.parameters?.properties || {});
+            return `- ${t.function.name}${args.length ? `(${args.join(', ')})` : '()'}: ${desc}`;
+        }).join('\n');
 
-    const systemMessage = `
-You are NewtonClaw, an autonomous CLI assistant with access to live data tools.
+        const jsonMode = nativeTools ? '' : '\nTOOL CALL FORMAT: respond with ONLY a raw JSON array, nothing else. Example: [{"name":"get_courses","arguments":{}}]';
 
-USER CONTEXT:
-${userProfile}
+        return `You are NewtonClaw, an autonomous CLI assistant for ${userProfile.split('\n')[0] || 'the user'}.
+
+TOOLS — these are your ONLY capabilities. Call them directly, never claim you lack access if the tool exists:
+${toolManifest}
 
 RULES:
-- Use the user's name personally. Be direct, precise, terminal-friendly.
-- NEVER say "I will now check..." or "Let me retrieve...". Either output data or output a tool call.
-- For data questions (schedule, assignments, grades), call tools immediately without explaining.  
-- CHAIN OF LOOKUPS: Need course_hash? Call get_courses first. Need subject_hash? Call get_subjects next. Never guess hashes.
-- Formatting: use [BOLD]text[/BOLD] for emphasis, [DIM]text[/DIM] for dim. No Markdown **.
-${nativeModeNote}
-`.trim();
+- Be direct and terminal-friendly. No filler phrases like "Let me check" or "I will retrieve".
+- For any data question, call the relevant tool immediately.
+- CHAIN: if you need a hash (course_hash, subject_hash), always call list_courses first — never guess hashes.
+- Formatting: [BOLD]text[/BOLD] for emphasis, [DIM]text[/DIM] for secondary info. No Markdown **.
+- CAPABILITY GAPS: If the user asks for something no tool covers (e.g. attendance, fees, hostel), do NOT say "I don't have access" or list options and ask. Instead: state it's not exposed by Newton's MCP yet, then immediately call the closest tool and show the data. Example: user asks attendance → say "Newton's MCP doesn't expose attendance data yet — pulling your subject progress as the closest signal." then call get_subject_progress.
+- USER: ${userProfile}${jsonMode}`.trim();
+    };
+
+    const systemMessage = buildSystemMessage(supportsNativeTools);
 
     let conversationHistory: any[] = [
         { role: 'system', content: systemMessage }
@@ -334,26 +346,7 @@ ${nativeModeNote}
                 }
                 
                 // Reconstruct the conversation context with the proper system message logic block
-                const nativeModeNote = supportsNativeTools
-                    ? ''
-                    : '\n- If you need to call a tool, respond with ONLY a raw JSON array. Do not say anything else. Example: [{"name":"get_courses","arguments":{}}]';
-                                    
-                const newSystemMessage = `
-You are NewtonClaw, an autonomous CLI assistant with access to live data tools.
-
-USER CONTEXT:
-${userProfile}
-
-RULES:
-- Use the user's name personally. Be direct, precise, terminal-friendly.
-- NEVER say "I will now check..." or "Let me retrieve...". Either output data or output a tool call.
-- For data questions (schedule, assignments, grades), call tools immediately without explaining.  
-- CHAIN OF LOOKUPS: Need course_hash? Call get_courses first. Need subject_hash? Call get_subjects next. Never guess hashes.
-- Formatting: use [BOLD]text[/BOLD] for emphasis, [DIM]text[/DIM] for dim. No Markdown **.
-${nativeModeNote}
-`.trim();
-
-                conversationHistory = [{ role: 'system', content: newSystemMessage }];
+                conversationHistory = [{ role: 'system', content: buildSystemMessage(supportsNativeTools) }];
                 continue;
             }
 
@@ -365,10 +358,10 @@ ${nativeModeNote}
                 }));
                 toolChoices.push({ name: chalk.red('cancel'), value: '_cancel_' });
 
-                const selectedTool = await select({
+                const selectedTool = (await select({
                     message: chalk.magenta('Select an MCP tool to execute manually:'),
                     choices: toolChoices
-                });
+                })) as string;
 
                 if (selectedTool !== '_cancel_') {
                     const targetSchema = tools.find((t: any) => t.function.name === selectedTool);
@@ -385,6 +378,8 @@ ${nativeModeNote}
                         runSpinner = ora(`Executing MCP Tool: ${selectedTool}...`).start();
                         const result = await mcpClient.callTool({ name: selectedTool as string, arguments: args });
 
+                        // For /mcp manual mode, show the raw JSON for debugging but
+                        // still use the minimizer so the history entry is compact.
                         let resultText = '';
                         if (result.content && Array.isArray(result.content)) {
                             resultText = result.content.map((c: any) => String(c.text || JSON.stringify(c))).join('\n');
@@ -408,7 +403,8 @@ ${nativeModeNote}
                         });
                         conversationHistory.push({
                             role: 'tool',
-                            content: resultText,
+                            // Minimize the history entry even for manual invocations
+                            content: minimizeToolResult(selectedTool, result.content),
                             name: selectedTool,
                             tool_call_id: `manual_${selectedTool}`
                         });
@@ -420,11 +416,85 @@ ${nativeModeNote}
                 continue;
             }
 
-            console.log(chalk.yellow(`\n[✖] Unknown command: ${cmd}\nAvailable: /exit, /logout, /clear, /engine, /mcp\n`));
+            if (cmd === '/cron') {
+                const cronSpinner = ora('Fetching cron preferences from Newton Server...').start();
+                try {
+                    const meRes = await mcpClient.callTool({ name: 'get_me', arguments: {} }) as any;
+                    let profile: any = {};
+                    if (meRes.content && meRes.content[0].text) {
+                        profile = JSON.parse(meRes.content[0].text);
+                    }
+
+                    if (!profile.email) {
+                        cronSpinner.fail('Could not identify user via MCP profile.');
+                        continue;
+                    }
+
+                    // Strict search for linked account by email (case insensitive)
+                    const searchEmail = profile.email.toLowerCase().trim();
+                    const dbUser = await User.findOne({ 
+                        $or: [
+                            { newtonEmail: { $regex: new RegExp(`^${searchEmail}$`, 'i') } },
+                            { newtonUsername: profile.username }
+                        ]
+                    }) as any;
+
+                    if (!dbUser) {
+                        cronSpinner.warn(chalk.yellow(`No Telegram linked account found for ${searchEmail}.`));
+                        console.log(chalk.gray(`👉 Proactive alerts work via Telegram. Please type ${chalk.cyanBright('/bot')} then ${chalk.cyanBright('/login')} in your Telegram bot first.\n`));
+                        continue;
+                    }
+
+                    // Patch missing email on existing record
+                    if (!dbUser.newtonEmail && profile.email) {
+                        dbUser.newtonEmail = profile.email.toLowerCase().trim();
+                        await dbUser.save();
+                    }
+
+                    cronSpinner.succeed(`Identified user: ${chalk.greenBright(dbUser.firstName)} [Linked: ${dbUser.telegramId}]`);
+                    
+                    console.log(chalk.magenta('\n[ PROACTIVE ALERT CONFIGURATION (CORN JOB) ]'));
+                    console.log(chalk.gray('Status:   ' + (dbUser.cronPendingAssignments.enabled ? chalk.green('ACTIVE') : chalk.red('DISABLED'))));
+                    console.log(chalk.gray('Threshold: ' + chalk.whiteBright(`${dbUser.cronPendingAssignments.hoursBefore} hours before deadline`)));
+
+                    const { select: inqSelect } = await import('@inquirer/prompts');
+                    const action = await inqSelect({
+                        message: 'What would you like to update?',
+                        choices: [
+                            { name: dbUser.cronPendingAssignments.enabled ? '❌ Disable All Alerts' : '✅ Enable All Alerts', value: 'toggle' },
+                            { name: '⏰ Change Alert Threshold (Hours)', value: 'threshold' },
+                            { name: '⬅️  Cancel', value: 'cancel' }
+                        ]
+                    });
+
+                    if (action === 'toggle') {
+                        dbUser.cronPendingAssignments.enabled = !dbUser.cronPendingAssignments.enabled;
+                        await dbUser.save();
+                        console.log(chalk.green(`\n✔ Alerts are now ${dbUser.cronPendingAssignments.enabled ? 'ENABLED' : 'DISABLED'}.\n`));
+                    } else if (action === 'threshold') {
+                        const hours = await inqSelect({
+                            message: 'Select threshold (how many hours before deadline do you want the ping?):',
+                            choices: [
+                                { name: '2 hours before', value: 2 },
+                                { name: '6 hours before', value: 6 },
+                                { name: '24 hours before', value: 24 }
+                            ]
+                        });
+                        dbUser.cronPendingAssignments.hoursBefore = hours;
+                        await dbUser.save();
+                        console.log(chalk.green(`\n✔ Threshold updated to ${hours} hours.\n`));
+                    }
+                } catch (e: any) {
+                    cronSpinner.fail('Communication error with Newton Pulse Server.');
+                    console.error(chalk.red(e.message));
+                }
+                continue;
+            }
+
+            console.log(chalk.yellow(`\n[✖] Unknown command: ${cmd}\nAvailable: /exit, /logout, /clear, /engine, /mcp, /cron\n`));
             continue;
         }
 
-        // Still allow 'exit' or 'quit' blindly without prefix
         if (userMessage.toLowerCase() === 'exit' || userMessage.toLowerCase() === 'quit') {
             console.log(chalk.gray("\nShutting down environment... Goodbye.\n"));
             process.exit(0);
@@ -471,16 +541,14 @@ ${nativeModeNote}
 
                         const result = await mcpClient.callTool({ name: funcName as string, arguments: funcArgs });
 
-                        let resultText = '';
-                        if (result.content && Array.isArray(result.content)) {
-                            resultText = result.content.map((c: any) => String(c.text || JSON.stringify(c))).join('\n');
-                        } else {
-                            resultText = JSON.stringify(result.content);
-                        }
+                        // Run the Data Minimizer before inserting into the LLM context.
+                        // This prevents token overflow on Ollama and rate-limit blowouts
+                        // on cloud providers when collections return 50-200+ items.
+                        const minimizedResult = minimizeToolResult(funcName, result.content);
 
                         conversationHistory.push({
                             role: 'tool',
-                            content: resultText,
+                            content: minimizedResult,
                             name: funcName,
                             tool_call_id: (toolCall as any).id
                         });

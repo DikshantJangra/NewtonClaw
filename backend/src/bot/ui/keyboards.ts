@@ -1,13 +1,12 @@
 import { Markup } from 'telegraf';
+import { LLM_PROVIDERS } from '../../services/llm/constants.js';
 
 export const KEYBOARDS = {
-  PROVIDERS: Markup.inlineKeyboard([
-    [Markup.button.callback('🤖 Google Gemini', 'select_llm_gemini')],
-    [Markup.button.callback('🤖 Anthropic Claude', 'select_llm_claude')],
-    [Markup.button.callback('🤖 OpenAI (ChatGPT)', 'select_llm_openai')],
-    [Markup.button.callback('🤖 Groq (Fast)', 'select_llm_groq')],
-    [Markup.button.callback('🤖 Custom / Self-Hosted', 'select_llm_custom')]
-  ]),
+  PROVIDERS: Markup.inlineKeyboard(
+    Object.entries(LLM_PROVIDERS).map(([id, info]) => [
+      Markup.button.callback(`🤖 ${info.name}`, `select_llm_${id}`)
+    ])
+  ),
 
   DASHBOARD: Markup.inlineKeyboard([
     [
@@ -19,7 +18,18 @@ export const KEYBOARDS = {
       Markup.button.callback('🔭 Snipe', 'action_snipe')
     ],
     [
+      Markup.button.callback('⏰ Cron Jobs', 'action_cron_setup'),
       Markup.button.callback('🛠️ Settings', 'action_settings')
+    ],
+    [
+      Markup.button.callback('🔐 Logout', 'action_logout')
+    ]
+  ]),
+
+  LOGOUT_CONFIRM: Markup.inlineKeyboard([
+    [
+      Markup.button.callback('✅ Yes, Logout', 'confirm_logout'),
+      Markup.button.callback('❌ Cancel', 'back_to_menu')
     ]
   ]),
 
@@ -33,5 +43,12 @@ export const KEYBOARDS = {
 
   BACK_TO_CUSTOM_MODEL: Markup.inlineKeyboard([
     [Markup.button.callback('⬅️ Back to Model Name', 'back_to_custom_model')]
+  ]),
+  CRON_MENU: (enabled: boolean) => Markup.inlineKeyboard([
+    [Markup.button.callback(enabled ? '❌ Disable Alerts' : '✅ Enable Alerts', 'cron_toggle')],
+    [Markup.button.callback('⚡ 2 Hours Before', 'cron_hour_2'), Markup.button.callback('⚡ 6 Hours Before', 'cron_hour_6')],
+    [Markup.button.callback('⚡ 24 Hours Before', 'cron_hour_24')],
+    [Markup.button.callback('⬅️ Back to Dashboard', 'back_to_menu')]
   ])
 };
+

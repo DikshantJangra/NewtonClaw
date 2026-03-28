@@ -3,6 +3,7 @@ import User from '../../models/User.js';
 import { MyContext } from '../types.js';
 import { UI_MESSAGES } from '../ui/messages.js';
 import { KEYBOARDS } from '../ui/keyboards.js';
+import { LLM_PROVIDERS, LlmProvider } from '../../services/llm/constants.js';
 
 export const setupStartCommand = (bot: Telegraf<MyContext>) => {
   bot.command('start', async (ctx) => {
@@ -69,26 +70,44 @@ export const setupStartCommand = (bot: Telegraf<MyContext>) => {
   });
 
   bot.action(/select_llm_(.+)/, async (ctx) => {
-    const provider = ctx.match[1];
+    const providerId = ctx.match[1] as LlmProvider;
+    const provider = LLM_PROVIDERS[providerId];
     const telegramId = ctx.from!.id.toString();
     
-    if (provider === 'custom') {
+    if (!provider) return ctx.answerCbQuery('❌ Unsupported provider.');
+
+    if (providerId === 'custom') {
       await User.findOneAndUpdate(
         { telegramId },
-        { llmProvider: provider, onboardingStep: 'WAITING_FOR_CUSTOM_URL', isConfigured: false }
+        { llmProvider: providerId, onboardingStep: 'WAITING_FOR_CUSTOM_URL', isConfigured: false }
       );
       await ctx.answerCbQuery();
       await ctx.editMessageText(UI_MESSAGES.SELECT_CUSTOM, {
         parse_mode: 'HTML',
         reply_markup: KEYBOARDS.BACK_TO_PROVIDERS.reply_markup
       });
+    } else if (providerId === 'ollama') {
+      // Ollama usually uses a default local URL and doesn't explicitly need an API key for the bot
+      await User.findOneAndUpdate(
+        { telegramId },
+        { 
+          llmProvider: providerId, 
+          llmModelName: provider.defaultModel, 
+          llmBaseUrl: provider.baseUrl, 
+          llmApiKey: 'none', 
+          onboardingStep: 'DONE', 
+          isConfigured: true 
+        }
+      );
+      await ctx.answerCbQuery('✅ Local Ollama selected');
+      await ctx.editMessageText(UI_MESSAGES.ONBOARDING_DONE, { parse_mode: 'HTML' });
     } else {
       await User.findOneAndUpdate(
         { telegramId },
-        { llmProvider: provider, onboardingStep: 'WAITING_FOR_KEY', isConfigured: false }
+        { llmProvider: providerId, onboardingStep: 'WAITING_FOR_KEY', isConfigured: false }
       );
       await ctx.answerCbQuery();
-      await ctx.editMessageText(UI_MESSAGES.SELECT_LLM(provider), {
+      await ctx.editMessageText(UI_MESSAGES.SELECT_LLM(providerId), {
         parse_mode: 'HTML',
         reply_markup: KEYBOARDS.BACK_TO_PROVIDERS.reply_markup
       });
@@ -141,3 +160,4 @@ export const setupStartCommand = (bot: Telegraf<MyContext>) => {
     return next();
   });
 };
+

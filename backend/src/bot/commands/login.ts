@@ -44,12 +44,36 @@ export const setupLoginCommand = (bot: Telegraf<MyContext>) => {
       const credentials = await verifyAuthAndGetTokens(telegramId);
 
       if (credentials?.access_token) {
+        // Fetch user profile from Newton via MCP
+        const { McpPool } = await import('../../services/mcp/pool.js');
+        const pool = McpPool.getInstance();
+        const client = await pool.getClientForUser({ 
+          telegramId, 
+          accessToken: credentials.access_token, 
+          expiresAt: credentials.expires_at 
+        });
+        const meRes = await client.callTool({ name: 'get_me', arguments: {} }) as any;
+        let profile: any = {};
+        if (!meRes.isError && meRes.content && meRes.content[0]?.type === 'text') {
+            try { 
+                profile = JSON.parse(meRes.content[0].text);
+            } catch (e) {
+                console.error('-> ⚠️ get_me parse failed:', meRes.content[0].text);
+            }
+        } else if (meRes.isError) {
+            console.error('-> ⚠️ get_me returned error:', JSON.stringify(meRes.content));
+        }
+
+        console.log("-> 🔑 Newton Profile Captured:", profile);
+
         await User.findOneAndUpdate(
           { telegramId },
           { 
             accessToken: credentials.access_token, 
             expiresAt: credentials.expires_at, 
-            firstName: ctx.from!.first_name, 
+            firstName: credentials.first_name || profile.first_name || ctx.from!.first_name,
+            ...(profile.email ? { newtonEmail: profile.email.toLowerCase().trim() } : {}),
+            ...(profile.username ? { newtonUsername: profile.username } : {}),
             isConfigured: true 
           },
           { upsert: true, new: true }
