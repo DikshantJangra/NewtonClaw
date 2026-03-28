@@ -2,162 +2,123 @@
   <img src="backend/assets/nClaw.png" width="250" alt="NewtonClaw Logo" />
 </p>
 
-# NewtonClaw
+# 🍎 NewtonClaw
+### **The Hexagonal, Local-First AI Student Engine.**
 
-NewtonClaw is a professional, autonomous AI agent designed for high-performance academic data management and personal productivity. Built with a focus on privacy and seamless integration, NewtonClaw operates as a local-first CLI and a distributed Telegram bot, leveraging the Model Context Protocol (MCP) to provide real-time, context-aware assistance.
+**NewtonClaw** is a premium, autonomous AI assistant built specifically for students at **Newton School of Technology**. Unlike traditional cloud bots, NewtonClaw is **Local-First**: it runs natively on your machine, captures your Newton session securely, and enforces strict data privacy.
 
-## Overview
+---
 
-NewtonClaw is engineered to bridge the gap between static academic data and dynamic AI execution. It utilizes a multi-tenant architecture that allows users to connect their own LLM providers—including Ollama for local privacy, or cloud-based solutions like OpenAI, Anthropic, Gemini, and Groq. The system is designed to handle complex academic workflows, including schedule management, course tracking, and automated briefings.
+## 🏗️ The Architecture: Hexagonal (Ports & Adapters)
+NewtonClaw is designed with a **Hexagonal Architecture**. At its heart lies a unified **Agentic Brain** that handles reasoning and tool execution. The CLI and Telegram Bot are simply **Adapters** that "plug in" to this core. 
 
-## Key Features
-
-- **Autonomous Agentic Brain**: A sophisticated tool-calling loop that allows the AI to think, observe, and act autonomously using live data tools.
-- **Privacy-First Architecture**: Features a dedicated Local Privacy Mode where data processing stays on your machine using Ollama integration.
-- **Model Context Protocol (MCP)**: Full integration with MCP servers to fetch live academic data, including courses, assignments, and schedules.
-- **Hybrid Interface**: 
-    - **Advanced CLI**: A terminal-native experience with interactive onboarding, diagnostic health checks, and slash-command support.
-    - **Telegram Assistant**: A persistent mobile interface with automated briefings and interactive dashboards.
-- **Multi-LLM Support**: Direct integration with OpenAI, Anthropic, Google Gemini, Ollama, Groq, NVIDIA, and OpenRouter.
-- **Automated Workflows**: Scheduled jobs for briefing users on upcoming classes, deadlines, and grades using `node-cron`.
-
-## System Requirements
-
-- **Node.js**: Version 18.0.0 or higher.
-- **MongoDB**: For persistent configuration and user session management.
-- **Ollama (Optional)**: Required for running locally hosted LLMs in Privacy Mode.
-
-## Installation
-
-NewtonClaw can be installed globally via NPM or executed directly using npx for immediate CLI access.
-
-```bash
-npx newtonclaw
-```
-
-Or for global installation:
-
-```bash
-npm install -g newtonclaw
-```
-
-Alternatively, for development:
-
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/dikshantjangra/NewtonClaw.git
-   cd NewtonClaw
-   ```
-
-2. Install dependencies:
-   ```bash
-   cd backend
-   npm install
-   ```
-
-3. Build the project:
-   ```bash
-   npm run build
-   ```
-
-## Configuration
-
-The application requires a `.env` file in the `backend` directory. Use the following template:
-
-```env
-# Core Configuration
-MONGODB_URI=your_mongodb_connection_string
-TELEGRAM_BOT_TOKEN=your_telegram_bot_token
-
-# LLM Provider Keys (Optional based on usage)
-OPENAI_API_KEY=your_openai_key
-ANTHROPIC_API_KEY=your_anthropic_key
-GOOGLE_GENERATIVE_AI_API_KEY=your_gemini_key
-GROQ_API_KEY=your_groq_key
-OPENROUTER_API_KEY=your_openrouter_key
-NVIDIA_API_KEY=your_nvidia_key
-```
-
-## Usage
-
-### Terminal CLI
-
-Launch the interactive CLI by running the following command in your terminal:
-
-```bash
-npx newtonclaw
-```
-
-Or simply `newtonclaw` if installed globally.
-
-Within the CLI, the following slash commands are available:
-- `/bot`: Launch the Telegram Bot interface.
-- `/engine`: Switch between LLM providers and models.
-- `/mcp`: Manually execute specific MCP tools for debugging.
-- `/clear`: Reset the current conversation context.
-- `/logout`: Wipe local credentials and exit.
-- `/exit`: Terminate the session.
-
-### Telegram Bot
-
-The bot provides a mobile-optimized interface for interacting with NewtonClaw.
-- `/start`: Initialize the onboarding process.
-- `/login`: Link your academic profile.
-- `/schedule`: View upcoming academic commitments.
-- `/menu`: Access the interactive dashboard.
-
-## Technical Architecture
-
-NewtonClaw is built on a modern TypeScript stack with a modular architecture that separates the intelligence layer from the data protocols.
-
-### System Workflow
-
-The following diagram illustrates the interaction between the system components and the Model Context Protocol (MCP):
+**Write Once, Run Anywhere**: Every new tool or intelligence upgrade you add to the core automatically works in both your Terminal and your Telegram chat.
 
 ```mermaid
-graph TD
-    User([User Interactive Interface])
-    CLI[CLI Terminal]
-    Bot[Telegram Bot]
-    Brain[Agentic Brain]
-    LLM{LLM Engine}
-    MCP[MCP Client / Host]
-    Server[MCP Server]
-    Data[(Academic Data Source)]
+graph LR
+    subgraph "Interfaces (Adapters)"
+        CLI[💻 Terminal CLI]
+        TG[📱 Telegram Bot]
+    end
 
-    User --> CLI
-    User --> Bot
-    CLI --> Brain
-    Bot --> Brain
-    Brain <--> LLM
-    Brain -- Tool Call --> MCP
-    MCP <--> Server
-    Server <--> Data
-    MCP -- Tool Result --> Brain
-    Brain -- Final Response --> User
+    subgraph "Core Engine (The Brain)"
+        Agent[🧠 Agentic Loop]
+        MCP[⚙️ MCP Runner]
+    end
+
+    subgraph "Local Resources"
+        Store[(📄 Local JSON Store)]
+        Binary[📦 Newton MCP Binary]
+    end
+
+    CLI <--> Agent
+    TG <--> Agent
+    Agent <--> MCP
+    Agent <--> Store
+    MCP <--> Binary
 ```
 
-### Components
+---
 
-- **Backend**: Node.js with Express.
-- **Storage**: MongoDB with Mongoose ODM for persistent configuration.
-- **Agentic Logic**: Custom implementation of tool-calling loops with support for both Native Tool Calling and JSON Injection.
-- **Communication**: Telegraf for Telegram API integration.
-- **CLI Design**: Chalk, Ora, Figlet, and Inquirer for a premium terminal UX.
-- **Protocol**: Implementation of the Model Context Protocol for secure, standardized tool execution.
+## ✨ Key Features
 
-## Contribution
+- **🛡️ Local Privacy Enforced**: Your Newton access token, grades, and schedule never touch a third-party server. Everything is stored in `~/.newtonclaw/config.json`.
+- **🤖 Unified Agentic Brain**: A single reasoning engine that uses LLMs (OpenAI, Gemini, Ollama, etc.) to autonomously decide when to fetch your schedule or assignments.
+- **⚡ Zero-to-Hero Onboarding**: An interactive terminal wizard that sets up your LLM keys, connects your Telegram bot, and launches your browser to authorized Newton via the **Native MCP Bridge**.
+- **📅 Proactive Briefings**: The "Wake Up" approach. As soon as you start the bot, it scans for upcoming deadlines and sends you a beautifully formatted briefing on Telegram.
+- **🔌 Multi-LLM Support**: Connect to **Ollama** for 100% offline privacy, or use **OpenAI**, **Claude**, **Gemini**, or **Groq** for high-speed reasoning.
 
-NewtonClaw is an open-source project and we welcome contributions from the community. Whether you are fixing bugs, adding new features, or improving documentation, your help is appreciated.
+---
 
-To contribute:
-1. Fork the repository.
-2. Create a feature branch.
-3. Commit your changes.
-4. Open a Pull Request.
+## 🚀 Quick Start (Production)
 
-Please ensure your code adheres to the professional standards of the project and passes all existing health checks.
+You can run NewtonClaw immediately without cloning the repo:
 
-## License
+```bash
+npx newtonclaw
+```
 
-This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
+This will launch the **Uplink Wizard**. Follow the prompts to configure your engine and log in to Newton.
+
+---
+
+## 🛠️ Installation & Development
+
+If you want to contribute or run from source:
+
+1. **Clone the Repo**:
+   ```bash
+   git clone https://github.com/dikshantjangra/NewtonClaw.git
+   cd NewtonClaw/backend
+   ```
+2. **Install Dependencies**:
+   ```bash
+   npm install
+   ```
+3. **Run in Development**:
+   ```bash
+   # Launch the unified orchestrator
+   npm run start
+   
+   # Or launch specific adapters directly
+   npm run cli   # Interactive Terminal
+   npm run bot   # Telegram Daemon
+   ```
+
+---
+
+## 📱 Running 24/7 (Background Mode)
+
+To keep your Telegram assistant alive even when you close your terminal, use **PM2**:
+
+1. **Install PM2**: `npm install -g pm2`
+2. **Launch the Daemon**:
+   ```bash
+   pm2 start newtonclaw --name "newton-bot" -- telegram
+   ```
+3. **Monitor Logs**: `pm2 logs newton-bot`
+
+---
+
+## 🎮 Commands & Interaction
+
+### **Terminal CLI**
+Type your message normally. Use `/` for internal commands:
+- `/engine`: Switch your active LLM brain.
+- `/cron`: Toggle proactive background alerts.
+- `/logout`: Wipe all local credentials and the Newton session.
+
+### **Telegram Bot**
+Your mobile companion for the day:
+- `/start`: Check connection and status.
+- `/login`: (Web-auth happens in your terminal)
+- `/schedule`: Get your monospaced, formatted timetable.
+- `/menu`: The interactive dashboard for assignments and grades.
+
+---
+
+## 📄 License
+NewtonClaw is open-source and licensed under the **MIT License**.
+
+**Built with ❤️ for the Newton School community.**
+*NewtonClaw is a bridge engine; data processing is performed locally on your device.*

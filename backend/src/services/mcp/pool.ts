@@ -36,12 +36,7 @@ export class McpPool {
     }
 
     // 2. Otherwise, we need to spawn a new one (Boot time penalty)
-    if (!user.accessToken) throw new Error("User has no access token.");
-
-    const isDarwinArm64 = process.platform === 'darwin' && process.arch === 'arm64';
-    if (!isDarwinArm64) {
-      throw new Error(`Newton School features currently only support Apple Silicon Mac (darwin/arm64). Your platform is ${process.platform}/${process.arch}. Please run the bot on a Mac or contact support.`);
-    }
+    if (!user.accessToken) throw new Error("\n⚠️ **NEURAL UPLINK DISCONNECTED**\nYour Newton School session is missing or expired. To re-authorize, please run `newtonclaw` in your terminal and select `[3] Reconfigure Neural Uplink` to launch the browser login.\n");
 
     const { fakeHomePath, newtonMcpDir } = createFakeHome(`nclaw-${userId}-`);
     writeCredentialsToFakeHome(newtonMcpDir, user.accessToken, user.expiresAt);
@@ -79,7 +74,6 @@ export class McpPool {
 
   private createTimeout(userId: string, entry: PoolEntry): NodeJS.Timeout {
     return setTimeout(() => {
-      console.log(`⏱️ Connection idle timeout reached for user ${userId}. Cleaning up...`);
       this.cleanupUser(userId);
     }, this.IDLE_TIMEOUT_MS);
   }
@@ -102,7 +96,6 @@ export class McpPool {
   }
 
   public async shutdownAll() {
-    console.log("🛑 Shutting down McpPool and closing all active connections...");
     const userIds = Array.from(this.pool.keys());
     for (const userId of userIds) {
       await this.cleanupUser(userId);

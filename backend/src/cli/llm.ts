@@ -1,6 +1,5 @@
 import ollama from 'ollama';
 import { askBrain as sharedAskBrain, BrainConfig } from '../services/llm/brain.js';
-import { CliConfig } from './onboarding.js';
 
 // Re-export shared logic for CLI usage
 export { cleanSchema, normalizeMessagesForApi, extractToolCallsFromContent, buildToolsBlock } from '../services/llm/utils.js';
@@ -72,7 +71,7 @@ export const checkModelToolSupport = async (model: string): Promise<boolean> => 
 export const askBrain = async (
     messages: any[],
     tools: any[],
-    config: CliConfig,
+    config: any,
     supportsNativeTools: boolean = true
 ) => {
     const brainConfig: BrainConfig = {

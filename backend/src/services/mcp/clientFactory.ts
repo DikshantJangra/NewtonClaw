@@ -1,7 +1,10 @@
 import { McpPool } from './pool.js';
+import chalk from 'chalk';
 
 export const executeToolForUser = async (user: any, toolName: string, args: any = {}) => {
-  if (!user.accessToken) throw new Error("User has no access token.");
+  if (!user.accessToken) {
+    throw new Error("\n⚠️ **NEURAL UPLINK DISCONNECTED**\nYour Newton School session is missing or expired. To re-authorize, please run `newtonclaw` in your terminal and select `[3] Reconfigure Neural Uplink` to launch the browser login.\n");
+  }
 
   const pool = McpPool.getInstance();
   

@@ -1,6 +1,5 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import path from 'path';
 import { createFakeHome, cleanupFakeHome, readCredentialsFromFakeHome } from '../../utils/tempEnv.js';
 
 interface PendingAuth {
@@ -11,7 +10,12 @@ interface PendingAuth {
 
 const pendingAuths = new Map<string, PendingAuth>();
 
+export const PLATFORM_UNSUPPORTED = process.platform !== 'darwin' || process.arch !== 'arm64';
+
 export const generateAuthCode = async (telegramId: string) => {
+  if (PLATFORM_UNSUPPORTED) {
+    throw new Error('PLATFORM_UNSUPPORTED');
+  }
   const existing = pendingAuths.get(telegramId);
   if (existing) {
     try { await existing.client.close(); } catch (_) {}
@@ -19,14 +23,7 @@ export const generateAuthCode = async (telegramId: string) => {
     pendingAuths.delete(telegramId);
   }
 
-  const isDarwinArm64 = process.platform === 'darwin' && process.arch === 'arm64';
-  
-  if (!isDarwinArm64) {
-    throw new Error(`Newton School authentication currently only supports Apple Silicon Mac (darwin/arm64). Your current platform is ${process.platform}/${process.arch}. Please login on a Mac and sync your account.`);
-  }
-
   const { fakeHomePath, newtonMcpDir } = createFakeHome('newton-auth-');
-  console.log(`-> [Auth] Created fake home at: ${fakeHomePath}`);
 
   const transport = new StdioClientTransport({
     command: 'npx',
@@ -35,37 +32,23 @@ export const generateAuthCode = async (telegramId: string) => {
   });
 
   const client = new Client({ name: 'NewtonClaw-Auth', version: '1.0.0' });
-  
-  try {
-    console.log("-> [Auth] Connecting to MCP server via npx...");
-    await client.connect(transport);
-    console.log("-> [Auth] Connected to MCP server.");
+  await client.connect(transport);
 
-    console.log("-> [Auth] Calling list_courses to trigger auth...");
-    const result = await client.callTool({ name: 'list_courses', arguments: {} });
-    const content = result.content as Array<{ text: string }>;
-    const errorText = content[0]?.text ?? '';
-    console.log("-> [Auth] MCP Response length:", errorText.length);
+  const result = await client.callTool({ name: 'list_courses', arguments: {} });
+  const content = result.content as Array<{ text: string }>;
+  const errorText = content[0]?.text ?? '';
 
-    const codeMatch = errorText.match(/code:\s*([A-Z0-9-]+)/i)
-      ?? errorText.match(/([A-Z0-9]{4}-[A-Z0-9]{4})/);
+  const codeMatch = errorText.match(/code:\s*([A-Z0-9-]+)/i)
+    ?? errorText.match(/([A-Z0-9]{4}-[A-Z0-9]{4})/);
 
-    if (!codeMatch) {
-      console.error("-> [Auth] Code Match Failed. MCP Output:", errorText);
-      await client.close();
-      cleanupFakeHome(fakeHomePath);
-      throw new Error(`Could not extract auth code. MCP said: ${errorText.slice(0, 200)}`);
-    }
-
-    console.log("-> [Auth] Successfully extracted code.");
-    pendingAuths.set(telegramId, { client, fakeHomePath, newtonMcpDir });
-    return { code: codeMatch[1], url: 'https://my.newtonschool.co/mcp/activate' };
-  } catch (err) {
-    console.error("-> [Auth] Error in generateAuthCode:", err);
-    try { await client.close(); } catch (_) {}
+  if (!codeMatch) {
+    await client.close();
     cleanupFakeHome(fakeHomePath);
-    throw err;
+    throw new Error(`Could not extract auth code. MCP said: ${errorText.slice(0, 200)}`);
   }
+
+  pendingAuths.set(telegramId, { client, fakeHomePath, newtonMcpDir });
+  return { code: codeMatch[1], url: 'https://my.newtonschool.co/mcp/activate' };
 };
 
 export const verifyAuthAndGetTokens = async (telegramId: string): Promise<Record<string, unknown> | null> => {

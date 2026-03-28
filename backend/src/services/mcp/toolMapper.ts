@@ -2,6 +2,8 @@ import { McpPool } from './pool.js';
 
 // Translates MCP tool format into the standard OpenAI/Groq function calling format
 export const getAvailableToolsForLlm = async (user: any) => {
+  if (!user.accessToken) return [];
+  
   const client = await McpPool.getInstance().getClientForUser(user);
   
   // Fetch tools directly from the Newton binary

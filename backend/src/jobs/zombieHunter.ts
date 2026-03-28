@@ -7,7 +7,7 @@ import { promisify } from 'util';
 const execAsync = promisify(exec);
 
 export const runZombieHunter = async () => {
-    console.log("🧟 Running Zombie Hunter job...");
+    if (process.env.DEBUG) console.log("🧟 Running Zombie Hunter job...");
     const tmpDir = os.tmpdir();
     
     // 1. Delete orphaned nclaw-* or newton-user-* directories
@@ -18,7 +18,7 @@ export const runZombieHunter = async () => {
                 const fullPath = path.join(tmpDir, file);
                 try {
                     await fs.promises.rm(fullPath, { recursive: true, force: true });
-                    console.log(`🧹 Cleaned up orphaned temp dir: ${fullPath}`);
+                    if (process.env.DEBUG) console.log(`🧹 Cleaned up orphaned temp dir: ${fullPath}`);
                 } catch(e) {
                     console.error(`❌ Failed to clean ${fullPath}:`, e);
                 }
@@ -47,14 +47,14 @@ export const runZombieHunter = async () => {
             }
         }
         if (killedCount === 0) {
-            console.log("✅ No zombie processes found.");
+            if (process.env.DEBUG) console.log("✅ No zombie processes found.");
         } else {
-            console.log(`✅ Hunted down ${killedCount} zombie(s).`);
+            if (process.env.DEBUG) console.log(`✅ Hunted down ${killedCount} zombie(s).`);
         }
     } catch (e: any) {
          // grep exits with 1 if no matches found
          if (e.code === 1) {
-             console.log("✅ No zombie processes found.");
+             if (process.env.DEBUG) console.log("✅ No zombie processes found.");
          } else {
              console.error("❌ Error finding zombie processes:", e);
          }

@@ -64,15 +64,8 @@ const TOOL_WHITELISTS: Record<string, Set<string> | null> = {
   ]),
 
   // ── Courses / Subjects ─────────────────────────────────────────────────────
-  get_courses: new Set([
-    'name', 'title', 'code', 'subject', 'instructor',
-    'credits', 'semester', 'status', 'type',
-    'hash', 'course_hash', 'subject_hash', // hashes ARE needed for chained calls
-  ]),
-  list_courses: new Set([
-    'name', 'title', 'code', 'hash', 'course_hash', 'subject_hash',
-    'credits', 'semester', 'instructor',
-  ]),
+  get_courses: null,
+  list_courses: null,
   get_subject_progress: new Set([
     'subject', 'course', 'name', 'title',
     'totalTopics', 'completedTopics', 'total_topics', 'completed_topics',
@@ -203,7 +196,14 @@ export function minimizeToolResult(toolName: string, rawContent: any): string {
   //   { result: [...] }               →  use result
   let payload = parsed;
   if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
-    payload = payload.data ?? payload.result ?? payload.items ?? payload;
+    // Dynamically unwrap known container keys if they exist
+    const commonContainers = ['courses', 'assignments', 'sessions', 'schedule', 'grades', 'marks', 'announcements', 'resources', 'details', 'data', 'result', 'items'];
+    for (const key of commonContainers) {
+      if (payload[key] && (Array.isArray(payload[key]) || typeof payload[key] === 'object')) {
+        payload = payload[key];
+        break;
+      }
+    }
   }
 
   // Step 3: Choose whitelist
@@ -227,15 +227,5 @@ export function minimizeToolResult(toolName: string, rawContent: any): string {
   }
 
   const output = JSON.stringify(minimized);
-
-  // Emit a compact diagnostic log (not pushed to LLM)
-  const originalSize = JSON.stringify(parsed).length;
-  const newSize = output.length;
-  const reduction = Math.round((1 - newSize / originalSize) * 100);
-  console.log(
-    `   📦 [minimizer] ${toolName}: ${originalSize} → ${newSize} chars` +
-    (reduction > 0 ? ` (${reduction}% reduction)` : ''),
-  );
-
   return output;
 }

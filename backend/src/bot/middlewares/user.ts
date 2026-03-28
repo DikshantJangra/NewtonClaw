@@ -1,14 +1,22 @@
 import { MiddlewareFn } from 'telegraf';
-import { MyContext, IUser } from '../types.js';
-import UserModel from '../../models/User.js';
+import { MyContext } from '../types.js';
+import { getLocalUser, updateLocalUser } from '../../config/store.js';
 
 export const userMiddleware: MiddlewareFn<MyContext> = async (ctx, next) => {
   if (ctx.from) {
     const telegramId = ctx.from.id.toString();
-    const user = await UserModel.findOne({ telegramId }) as IUser | null;
-    if (user) {
-      ctx.user = user;
+    let user = getLocalUser();
+
+    // Update the ID if it's missing, empty, or PENDING
+    if (!user.telegramId || user.telegramId === '' || user.telegramId === 'PENDING') {
+      user = updateLocalUser({
+        telegramId,
+        firstName: user.firstName || ctx.from.first_name
+      });
     }
+
+    // Always fetch latest state
+    ctx.user = user;
   }
   return next();
 };

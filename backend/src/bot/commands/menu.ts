@@ -4,14 +4,16 @@ import { MyContext } from '../types.js';
 import { UI_MESSAGES, DASHBOARD_ACTIONS, ASSETS } from '../ui/messages.js';
 import { KEYBOARDS } from '../ui/keyboards.js';
 import { LLM_PROVIDERS, LlmProvider } from '../../services/llm/constants.js';
+import { getLocalUser, updateLocalUser } from '../../config/store.js';
 
 export const setupMenuCommand = (bot: Telegraf<MyContext>) => {
   bot.command('menu', async (ctx) => {
-    if (!ctx.user || !ctx.user.isConfigured) {
+    const user = getLocalUser();
+    if (!user || !user.isConfigured) {
       return ctx.reply("⚠️ You need to set up your account first. Type /start");
     }
 
-    const name = ctx.user.firstName || 'Student';
+    const name = user.firstName || 'Student';
     await ctx.replyWithPhoto(
       { source: ASSETS.DASHBOARD_BANNER },
       { 
@@ -25,8 +27,9 @@ export const setupMenuCommand = (bot: Telegraf<MyContext>) => {
 
   const handleAction = async (ctx: MyContext, actionKey: keyof typeof DASHBOARD_ACTIONS) => {
     await ctx.answerCbQuery();
+    const user = getLocalUser();
 
-    if (!ctx.user || !ctx.user.isConfigured) {
+    if (!user || !user.isConfigured) {
         return ctx.reply("⚠️ Session not found. Type /start to set up.");
     }
 
@@ -37,7 +40,7 @@ export const setupMenuCommand = (bot: Telegraf<MyContext>) => {
       statusMsg = await ctx.reply(loading, { parse_mode: 'HTML' });
       await ctx.sendChatAction('typing');
 
-      const answer = await processAgenticQuery(ctx.user, prompt);
+      const answer = await processAgenticQuery(user, prompt);
       
       // Professional edit with final response
       await ctx.telegram.editMessageText(
@@ -50,7 +53,7 @@ export const setupMenuCommand = (bot: Telegraf<MyContext>) => {
     } catch (error: any) {
       console.error(`Menu action error [${actionKey}]:`, error);
 
-      const providerId = (ctx.user?.llmProvider || 'openai') as LlmProvider;
+      const providerId = (user?.llmProvider || 'openai') as LlmProvider;
       const providerName = LLM_PROVIDERS[providerId]?.name || providerId;
       let errorMsg = UI_MESSAGES.ERROR_GENERIC;
 
@@ -79,16 +82,13 @@ export const setupMenuCommand = (bot: Telegraf<MyContext>) => {
   bot.action('action_drill',   (ctx) => handleAction(ctx, 'action_drill'));
   bot.action('action_snipe',   (ctx) => handleAction(ctx, 'action_snipe'));
 
-  bot.action('action_settings', async (ctx) => {
-    await ctx.answerCbQuery();
-    await ctx.reply("⚙️ To update your AI provider or API key, run /start again.");
-  });
 
   bot.action('action_cron_setup', async (ctx) => {
     await ctx.answerCbQuery();
-    if (!ctx.user) return;
+    const user = getLocalUser();
+    if (!user) return;
 
-    const cron = ctx.user.cronPendingAssignments || { enabled: false, hoursBefore: 2 };
+    const cron = user.cronPendingAssignments || { enabled: false, hoursBefore: 2 };
     await ctx.editMessageCaption(UI_MESSAGES.CRON_SETUP(cron.enabled, cron.hoursBefore), { 
         parse_mode: 'HTML', 
         ...KEYBOARDS.CRON_MENU(cron.enabled) 
@@ -96,12 +96,19 @@ export const setupMenuCommand = (bot: Telegraf<MyContext>) => {
   });
 
   bot.action('cron_toggle', async (ctx) => {
-    if (!ctx.user) return;
-    ctx.user.cronPendingAssignments.enabled = !ctx.user.cronPendingAssignments.enabled;
-    await (ctx.user as any).save();
+    const user = getLocalUser();
+    if (!user) return;
+
+    const nextEnabled = !user.cronPendingAssignments.enabled;
+    const updated = updateLocalUser({ 
+        cronPendingAssignments: { 
+            ...user.cronPendingAssignments,
+            enabled: nextEnabled 
+        } 
+    });
     
-    await ctx.answerCbQuery(ctx.user.cronPendingAssignments.enabled ? "✅ Alerts Enabled" : "❌ Alerts Disabled");
-    const cron = ctx.user.cronPendingAssignments;
+    await ctx.answerCbQuery(nextEnabled ? "✅ Alerts Enabled" : "❌ Alerts Disabled");
+    const cron = updated.cronPendingAssignments;
     await ctx.editMessageCaption(UI_MESSAGES.CRON_SETUP(cron.enabled, cron.hoursBefore), { 
         parse_mode: 'HTML', 
         ...KEYBOARDS.CRON_MENU(cron.enabled) 
@@ -109,12 +116,18 @@ export const setupMenuCommand = (bot: Telegraf<MyContext>) => {
   });
 
   const handleHourChange = async (ctx: MyContext, hours: number) => {
-    if (!ctx.user) return;
-    ctx.user.cronPendingAssignments.hoursBefore = hours;
-    await (ctx.user as any).save();
+    const user = getLocalUser();
+    if (!user) return;
+
+    const updated = updateLocalUser({ 
+        cronPendingAssignments: { 
+            ...user.cronPendingAssignments,
+            hoursBefore: hours 
+        } 
+    });
     
     await ctx.answerCbQuery(`⚡ Threshold set to ${hours} hours`);
-    const cron = ctx.user.cronPendingAssignments;
+    const cron = updated.cronPendingAssignments;
     await ctx.editMessageCaption(UI_MESSAGES.CRON_SETUP(cron.enabled, cron.hoursBefore), { 
         parse_mode: 'HTML', 
         ...KEYBOARDS.CRON_MENU(cron.enabled) 
@@ -124,11 +137,13 @@ export const setupMenuCommand = (bot: Telegraf<MyContext>) => {
   bot.action('cron_hour_2',  (ctx) => handleHourChange(ctx, 2));
   bot.action('cron_hour_6',  (ctx) => handleHourChange(ctx, 6));
   bot.action('cron_hour_24', (ctx) => handleHourChange(ctx, 24));
+  bot.action('cron_hour_120',(ctx) => handleHourChange(ctx, 120));
 
   bot.action('back_to_menu', async (ctx) => {
     await ctx.answerCbQuery();
-    if (!ctx.user) return;
-    const name = ctx.user.firstName || 'Student';
+    const user = getLocalUser();
+    if (!user) return;
+    const name = user.firstName || 'Student';
     await ctx.editMessageCaption(UI_MESSAGES.GREETING(name), { 
         parse_mode: 'HTML', 
         ...KEYBOARDS.DASHBOARD 
@@ -145,17 +160,19 @@ export const setupMenuCommand = (bot: Telegraf<MyContext>) => {
 
   bot.action('confirm_logout', async (ctx) => {
     await ctx.answerCbQuery();
-    if (!ctx.user) return;
+    const user = getLocalUser();
+    if (!user) return;
 
-    const telegramId = ctx.user.telegramId;
+    const telegramId = user.telegramId;
 
-    // Wipe session from DB
-    ctx.user.accessToken = null;
-    ctx.user.expiresAt = null;
-    ctx.user.newtonEmail = null;
-    ctx.user.newtonUsername = null;
-    ctx.user.isConfigured = false;
-    await (ctx.user as any).save();
+    // Wipe session from Store
+    updateLocalUser({
+        accessToken: null,
+        expiresAt: null,
+        newtonEmail: null,
+        newtonUsername: null,
+        isConfigured: false
+    });
 
     // Clean up MCP session if active
     const { McpPool } = await import('../../services/mcp/pool.js');

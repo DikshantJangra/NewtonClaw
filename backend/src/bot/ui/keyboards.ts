@@ -11,18 +11,18 @@ export const KEYBOARDS = {
   DASHBOARD: Markup.inlineKeyboard([
     [
       Markup.button.callback('🗓️ My Day', 'action_today'),
-      Markup.button.callback('📻 Catch Up', 'action_catchup')
+      Markup.button.callback('📡 Briefing', 'action_catchup')
     ],
     [
-      Markup.button.callback('⚔️ Drill', 'action_drill'),
-      Markup.button.callback('🔭 Snipe', 'action_snipe')
+      Markup.button.callback('⚔️ Training', 'action_drill'),
+      Markup.button.callback('🎯 Strategy', 'action_snipe')
     ],
     [
-      Markup.button.callback('⏰ Cron Jobs', 'action_cron_setup'),
-      Markup.button.callback('🛠️ Settings', 'action_settings')
+      Markup.button.callback('⏰ Alerts', 'action_cron_setup'),
+      Markup.button.callback('⚙️ Reconfig', 'update_api_key')
     ],
     [
-      Markup.button.callback('🔐 Logout', 'action_logout')
+      Markup.button.callback('🔐 Wipe Session', 'action_logout')
     ]
   ]),
 
@@ -47,8 +47,7 @@ export const KEYBOARDS = {
   CRON_MENU: (enabled: boolean) => Markup.inlineKeyboard([
     [Markup.button.callback(enabled ? '❌ Disable Alerts' : '✅ Enable Alerts', 'cron_toggle')],
     [Markup.button.callback('⚡ 2 Hours Before', 'cron_hour_2'), Markup.button.callback('⚡ 6 Hours Before', 'cron_hour_6')],
-    [Markup.button.callback('⚡ 24 Hours Before', 'cron_hour_24')],
+    [Markup.button.callback('⚡ 24 Hours Before', 'cron_hour_24'), Markup.button.callback('⚡ 5 Days Before', 'cron_hour_120')],
     [Markup.button.callback('⬅️ Back to Dashboard', 'back_to_menu')]
   ])
 };
-

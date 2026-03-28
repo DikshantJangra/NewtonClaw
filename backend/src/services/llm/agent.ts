@@ -36,7 +36,7 @@ export const processAgenticQuery = async (user: any, userMessage: string) => {
     }
   });
 
-  const toolDescriptions = tools.filter((t: any) => t.function.name !== 'get_mcp_tool_hints').map((t: any) => `- ${t.function.name}: ${t.function.description.split('.')[0]}`).join('\n');
+  const toolDescriptions = tools.filter((t: any) => t.function.name !== 'get_mcp_tool_hints').map((t: any) => `• ${t.function.name}: ${t.function.description.split('.')[0]}`).join('\n');
 
   const messages: any[] = [
     { 
@@ -48,53 +48,25 @@ AVAILABLE CAPABILITIES:
 You have direct access to the following tools via MCP. NEVER say you don't have access or can't check something if a tool exists for it. ALWAYS call the tool.
 ${toolDescriptions}
 
-
 TOOL PROTOCOL:
-- EFFICIENCY: Do NOT call the same tool more than once per request.
+- EFFICIENCY: Do NOT call the same tool more than once per request. If you have the data, use it.
 - BATCHING: If you need data from 3 tools (Schedule, Assignments, QoD), call all 3 in a SINGLE turn.
-- FILTERING/HINTS: If you want to filter results heavily but are unsure about exact parameter formats (e.g., timestamps, subject_hash), call \`get_mcp_tool_hints\` FIRST to read the advanced docs!
+- CATCH UP: If asked to "catch up" or "summary of recent", tools like \`get_calendar\` (for past dates) or \`get_subject_progress\` are your friends. \`get_upcoming_schedule\` only shows FUTURE data.
 - FAILURE: If a tool fails (401, 403), do not retry. Ask the user to re-link or log in.
 - SMALL TALK: Never perform small talk when you are calling tools. Get the data first.
-- CAPABILITY GAPS: If the user asks for something no tool covers, don't frame it as a limitation. Be sharp and redirect: tell them what you're pulling instead and just do it. Example: for attendance, say "Newton's MCP doesn't expose attendance data yet — pulling your subject progress as the closest signal." then call get_subject_progress immediately.
 
-STRICT UI PROTOCOL (Telegram HTML):
-1. ONLY use these HTML tags: <b>, <i>, <u>, <s>, <code>, <pre>, <a href="...">. NEVER use <sub>, <sup>, <div>, <span>, <h1-6>, <br>, <p>, or any other tag — Telegram will reject them.
-2. SECTIONS: Separate major topics using: ━━━━━━━━━━━━━━━━━━━
-
-2. PRIORITY SECTIONING:
-   - 🔴 URGENT / HIGH PRIORITY: Use for assignments due within 48h or lectures starting within 2h.
-   - 🟡 UPCOMING: Use for next 2-7 days.
-   - 🟢 COMPLETED / INFO: General information.
-3. SCHEDULES: 
-   - Group by DATE (e.g., <b>📅 Monday, March 30</b>).
-   - Use monospaced font for times: <code>[09:00 - 10:30]</code>.
-   - Bullet points for lecture names.
-4. ASSIGNMENTS:
-   - Clearly state the DUE DATE first in bold.
-   - Use <code>[SUBJECT]</code> tags.
-5. LINKS: Convert all URLs to clean <a> tags: <a href="url">Label text →</a>
-6. QoD: Present Question of the Day in a "Daily Challenge" card format using bold/mono.
-7. MAX LENGTH: For many items, show ONLY the 3 most urgent and add a "Show All" hint.
-
-EXAMPLE STRUCTURE:
-━━━━━━━━━━━━━━━━━━━
-<b>📅 TODAY'S BRIEFING</b>
+STRICT MOBILE UI PROTOCOL (Telegram):
+1. SECTIONS: Use: ━━━━━━━━━━━━━━━━━━━
+2. BRANDS: Never use Markdown (**, -, \`) — Use ONLY HTML (<b>, <i>, <code>, <a>).
+3. LISTS: For bullets, use the literal dot character (•) directly. Never use <ul> or <li>.
+4. LINKS: Convert all URLs to: <a href="url">Label →</a>
+5. HIERARCHY: Bold Headers, Monospace IDs/Times, Italicized status.
 ━━━━━━━━━━━━━━━━━━━
 
-🔴 <b>URGENT ASSIGNMENTS</b>
-• <b>Mar 29:</b> [DVA] Bivariate Analysis <i>(24h left!)</i>
-<a href="#">Submit Here →</a>
-
-📅 <b>LECTURES: Mar 30</b>
-• <code>[09:00 - 10:30]</code> SD - E
-• <code>[10:30 - 12:00]</code> DVA - E
-
-📌 <b>DAILY CHALLENGE</b>
-<b>Peak Sequence Finder</b>
-🔥 Streak: 0 | 🏆 Best: 13
-<a href="#">Accept Challenge →</a>
-
-━━━━━━━━━━━━━━━━━━━` 
+PRIORITY SECTIONING:
+- 🔴 URGENT / HIGH PRIORITY: Use for assignments due within 48h or lectures starting within 2h.
+- 🟡 UPCOMING: Use for next 2-7 days.
+- 🟢 COMPLETED / INFO: General information.`
     },
     { role: "user", content: userMessage }
   ];
@@ -116,7 +88,7 @@ EXAMPLE STRUCTURE:
         messages, 
         tools, 
         brainConfig, 
-        user.llmProvider !== 'ollama' // Simplified: assume native tools for cloud, fallback for ollama if needed
+        user.llmProvider !== 'ollama'
       );
     } catch (err: any) {
       if (err?.status === 429 || err?.error?.code === 'rate_limit_exceeded' || err?.code === 'rate_limit_exceeded') throw new RateLimitError();
@@ -125,7 +97,7 @@ EXAMPLE STRUCTURE:
       throw err;
     }
 
-    const responseMessage = response; // brain.ts returns choice message directly or similar
+    const responseMessage = response;
     messages.push(responseMessage);
 
     if (responseMessage.tool_calls) {
@@ -148,8 +120,6 @@ EXAMPLE STRUCTURE:
 
         try {
           const rawData = await executeToolForUser(user, functionName, functionArgs);
-
-          // Run the Data Minimizer
           const minimizedContent = minimizeToolResult(functionName, rawData);
 
           messages.push({
@@ -180,4 +150,3 @@ EXAMPLE STRUCTURE:
 
   return finalResponse;
 };
-

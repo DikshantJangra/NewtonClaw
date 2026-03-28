@@ -1,99 +1,118 @@
 import cron from 'node-cron';
 import { Telegraf } from 'telegraf';
-import User from '../models/User.js';
+import { getLocalUser, IUser } from '../config/store.js';
 import { executeToolForUser } from '../services/mcp/clientFactory.js';
-import { sleepJitter } from '../utils/delay.js';
 import { askBrain } from '../services/llm/brain.js';
 import { LLM_PROVIDERS } from '../services/llm/constants.js';
+import { sanitizeForTelegram } from '../bot/ui/formatters.js';
 
-export const runPendingAssignmentsCron = (bot: Telegraf<any>) => {
-  // Run at minute 0 past every hour
-  cron.schedule('0 * * * *', async () => {
-    console.log("-> ⏰ Running Proactive Assignment Check...");
+// API Bankruptcy Prevention: Cache last alert to prevent redundant calls
+let lastAlertCache: {
+  ids: string[];
+  timestamp: number;
+} | null = null;
 
-    // 1. Fetch only users who opted in
-    const users = await User.find({ 
-        'cronPendingAssignments.enabled': true, 
-        isConfigured: true,
-        accessToken: { $ne: null }
+const ALERT_COOLDOWN_MS = 2 * 60 * 60 * 1000; // 2 hours hard-coded cooldown for same data
+
+const processUserBriefing = async (bot: Telegraf<any>, user: IUser) => {
+  try {
+    const content = await executeToolForUser(user, 'get_assignments');
+    
+    let assignments: any[] = [];
+    if (content && Array.isArray(content) && content.length > 0) {
+        const block = content[0];
+        if (block.type === 'text' && block.text) {
+            const parsed = JSON.parse(block.text);
+            assignments = parsed.assignments || [];
+        }
+    }
+
+    if (assignments.length === 0) return;
+    
+    const now = Date.now();
+    const thresholdMs = user.cronPendingAssignments.hoursBefore * 60 * 60 * 1000;
+    
+    const urgentAssignments = assignments.filter((assignment: any) => {
+      const dueTime = assignment.end_timestamp; 
+      const timeRemaining = dueTime - now;
+      return timeRemaining > 0 && timeRemaining <= thresholdMs;
     });
 
-    console.log(`-> 🕵️ Checking for ${users.length} enrolled users.`);
+    if (urgentAssignments.length > 0) {
+      const currentIds = urgentAssignments.map(a => a.id || a.title).sort().join('|');
+      const lastIds = lastAlertCache?.ids?.sort().join('|') || '';
+      const timeSinceLast = now - (lastAlertCache?.timestamp || 0);
 
-    for (const user of users) {
-      try {
-        // 2. Anti-DDoS Jitter (Wait 2-5 seconds between each user's check)
-        await sleepJitter(2000, 5000);
+      // Deduplication Logic: Send only if data changed OR cooldown expired
+      if (currentIds === lastIds && timeSinceLast < ALERT_COOLDOWN_MS) {
+        if (process.env.DEBUG) console.log(`-> ⏰ [COOLDOWN] Assignment IDs redundant. Skipping duplicate AI alert.`);
+        return;
+      }
 
-        // 3. Deterministic Fetch (NO LLM USED HERE)
-        const content = await executeToolForUser(user, 'get_assignments');
-        
-        let assignments: any[] = [];
-        if (content && Array.isArray(content) && content.length > 0) {
-            const block = content[0];
-            if (block.type === 'text' && block.text) {
-                const parsed = JSON.parse(block.text);
-                assignments = parsed.assignments || [];
-            }
-        }
+      if (process.env.DEBUG) console.log(`-> 🚨 Found ${urgentAssignments.length} urgent assignments for local user.`);
 
-        if (assignments.length === 0) continue;
-        
-        // 4. Deterministic Filter
-        const now = Date.now();
-        const thresholdMs = (user as any).cronPendingAssignments.hoursBefore * 60 * 60 * 1000;
-        
-        const urgentAssignments = assignments.filter((assignment: any) => {
-          // end_timestamp is in ms already
-          const dueTime = assignment.end_timestamp; 
-          const timeRemaining = dueTime - now;
-          // Only alert for things due soon, but not already past
-          return timeRemaining > 0 && timeRemaining <= thresholdMs;
-        });
+      const brainConfig = {
+        provider: user.llmProvider as any,
+        model: user.llmModelName || LLM_PROVIDERS[user.llmProvider as keyof typeof LLM_PROVIDERS]?.defaultModel || 'gpt-4o-mini',
+        apiKey: user.llmApiKey as string,
+        baseUrl: user.llmBaseUrl as string
+      };
 
-        // 5. The Gate: Do we need to alert the user?
-        if (urgentAssignments.length > 0) {
-          console.log(`-> 🚨 Found ${urgentAssignments.length} urgent assignments for ${user.telegramId}`);
+      const prompt = `
+You are NewtonClaw. Notify ${user.firstName} about ${urgentAssignments.length} assignment(s) due within ${user.cronPendingAssignments.hoursBefore} hours. 
 
-          // 6. Generative Polish
-          const brainConfig = {
-            provider: (user as any).llmProvider,
-            model: (user as any).llmModelName || LLM_PROVIDERS[(user as any).llmProvider as keyof typeof LLM_PROVIDERS]?.defaultModel || 'gpt-4o-mini',
-            apiKey: (user as any).llmApiKey,
-            baseUrl: (user as any).llmBaseUrl
-          };
-
-          const prompt = `
-You are NewtonClaw, a premium academic assistant.
-Alert the user (${user.firstName}) that they have ${urgentAssignments.length} assignment(s) due within the next ${(user as any).cronPendingAssignments.hoursBefore} hours. 
-
-STRICT UI PROTOCOL (Telegram HTML):
-1. Be urgent, sharp, but encouraging. 
-2. Use <b>Bold</b> and <code>Monospace</code>. 
-3. Include the deadline time clearly.
+STRICT UI PROTOCOL:
+- Use ━━━━━━━━━━━━━━━━━━━ for sections.
+- For each assignment, use:
+<b>TITLE</b>
+• Subject: <code>[SUBJECT]</code>
+• Due: <b>[DATE/TIME]</b>
+<a href="URL">Submit Now →</a>
 
 Data: ${JSON.stringify(urgentAssignments)}
 `.trim();
-          
-          const response = await askBrain(
-            [{ role: "user", content: prompt }], 
-            [], 
-            brainConfig, 
-            (user as any).llmProvider !== 'ollama'
-          );
+      
+      const response = await askBrain(
+        [{ role: "user", content: prompt }], 
+        [], 
+        brainConfig, 
+        user.llmProvider !== 'ollama'
+      );
 
-          const alertMessage = response.content;
+      const alertMessage = response.content;
 
-          // 7. Send the Strike
-          if (alertMessage) {
-            await bot.telegram.sendMessage(user.telegramId, alertMessage, { parse_mode: 'HTML' });
-            console.log(`   ✅ Alert delivered to ${user.telegramId}`);
-          }
-        }
-
-      } catch (error) {
-        console.error(`❌ Cron error for user ${user.telegramId}:`, error);
+      if (alertMessage) {
+        await bot.telegram.sendMessage(user.telegramId, sanitizeForTelegram(alertMessage), { parse_mode: 'HTML' });
+        
+        // Update Cache
+        lastAlertCache = {
+            ids: urgentAssignments.map(a => a.id || a.title),
+            timestamp: now
+        };
+        
+        if (process.env.DEBUG) console.log(`   ✅ Alert delivered and cached.`);
       }
     }
+  } catch (error) {
+    console.error(`❌ Briefing error for user ${user.telegramId}:`, error);
+  }
+};
+
+export const runPendingAssignmentsCron = (bot: Telegraf<any>) => {
+  // TEST MODE: Check every 30 seconds for rapid verification
+  cron.schedule('*/30 * * * * *', async () => {
+    const user = getLocalUser();
+    if (user.cronPendingAssignments.enabled && user.isConfigured && user.accessToken) {
+      if (process.env.DEBUG) console.log("-> ⏰ Running Proactive Assignment Check (30s Test Mode)...");
+      await processUserBriefing(bot, user);
+    }
   });
+};
+
+export const checkAndSendBootupBriefing = async (bot: Telegraf<any>) => {
+  const user = getLocalUser();
+  if (user.cronPendingAssignments.enabled && user.isConfigured && user.accessToken) {
+    if (process.env.DEBUG) console.log("-> 🚀 Running Boot-up Briefing (Mobile Only)...");
+    await processUserBriefing(bot, user);
+  }
 };

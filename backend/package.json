@@ -1,34 +1,38 @@
 {
   "name": "newtonclaw",
-  "version": "1.0.4",
+  "version": "1.0.3",
   "type": "module",
   "main": "dist/server.js",
   "bin": {
-    "newtonclaw": "dist/cli/index.js"
+    "newtonclaw": "bin/index.js"
   },
   "files": [
     "dist",
-    "assets"
+    "assets",
+    "bin"
   ],
   "scripts": {
-    "cli": "tsx src/cli/index.ts",
+    "cli": "tsx src/interfaces/cli.ts",
+    "bot": "tsx src/interfaces/telegram.ts",
     "dev": "tsx src/server.ts",
     "dev:watch": "nodemon",
     "build": "tsc",
-    "start": "node dist/server.js"
+    "start": "node bin/index.js",
+    "prepublishOnly": "npm run build"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.24.3",
     "@google/generative-ai": "^0.24.1",
     "@inquirer/prompts": "^8.3.2",
     "@modelcontextprotocol/sdk": "^1.0.0",
+    "@newtonschool/newton-mcp": "^0.3.2",
     "chalk": "^5.6.2",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
     "figlet": "^1.11.0",
+    "form-data": "^4.0.0",
     "googleapis": "^140.0.1",
     "inquirer-autocomplete-standalone": "^0.8.1",
-    "mongoose": "^8.4.1",
     "node-cron": "^3.0.3",
     "ollama": "^0.6.3",
     "open": "^11.0.0",
