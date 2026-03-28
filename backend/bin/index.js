@@ -29,7 +29,7 @@ const main = async () => {
         message: 'Where do you want to work today?',
         choices: [
             { name: '💻 Interactive CLI (Quick terminal chat)', value: 'cli' },
-            { name: '📱 Telegram Bot (Run secretly, chat on mobile)', value: 'telegram' },
+            { name: '📱 Telegram Bot (Run secretly & chat on mobile)', value: 'telegram' },
             { name: '⚙️  Reconfigure Neural Uplink', value: 'reconfig' },
             { name: '❌ Exit', value: 'exit' }
         ]
