@@ -1,16 +1,19 @@
 {
   "name": "newtonclaw",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "type": "module",
   "main": "dist/server.js",
   "bin": {
     "newtonclaw": "dist/cli/index.js"
   },
+  "files": [
+    "dist",
+    "assets"
+  ],
   "scripts": {
     "cli": "tsx src/cli/index.ts",
     "dev": "tsx src/server.ts",
     "build": "tsc",
-    "postinstall": "npm run build",
     "start": "node dist/server.js"
   },
   "dependencies": {
