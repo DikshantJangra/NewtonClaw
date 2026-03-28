@@ -1,5 +1,5 @@
 {
-  "name": "@dikshantjangra/newtonclaw",
+  "name": "newtonclaw",
   "version": "1.0.0",
   "type": "module",
   "main": "dist/server.js",
