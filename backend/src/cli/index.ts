@@ -11,6 +11,7 @@ import { askBrain, checkModelToolSupport } from './llm.js';
 import { runOnboarding, loadConfig } from './onboarding.js';
 import { minimizeToolResult } from '../services/mcp/minimizer.js';
 import { connectDB } from '../config/db.js';
+import mongoose from 'mongoose';
 import User from '../models/User.js';
 
 const SLASH_COMMANDS = [
@@ -46,14 +47,14 @@ const getToolsSchema = async (mcpClient: any) => {
 };
 
 const startDiagnosticsAndOnboarding = async () => {
+    const dbConnected = await connectDB();
     let config = loadConfig();
-    await connectDB();
 
     if (!config) {
         config = await runOnboarding();
     } else {
         console.log(chalk.gray(`\n⚡ Engine: ${chalk.cyanBright(config.provider.toUpperCase())} [${chalk.whiteBright(config.model)}]`));
-        console.log(chalk.gray(`📡 Mode:   ${chalk.greenBright('LOCAL PRIVACY ENFORCED')}`));
+        console.log(chalk.gray(`📡 Mode:   ${chalk.greenBright(dbConnected ? 'REMOTE HYBRID (SYNCED)' : 'LOCAL PRIVACY ENFORCED')}`));
     }
 
     const diagSpinner = ora({
@@ -419,6 +420,13 @@ RULES:
             if (cmd === '/cron') {
                 const cronSpinner = ora('Fetching cron preferences from Newton Server...').start();
                 try {
+                    if (mongoose.connection.readyState !== 1) {
+                        cronSpinner.fail(chalk.red('The Proactive Alerts feature requires a MongoDB connection.'));
+                        console.log(chalk.gray(`👉 If you are using NewtonClaw via ${chalk.cyanBright('npx')}, ensure you set the ${chalk.cyanBright('MONGODB_URI')} environment variable.`));
+                        console.log(chalk.gray(`👉 Or join our cloud environment at: https://newtonclaw.onrender.com/`));
+                        continue;
+                    }
+
                     const meRes = await mcpClient.callTool({ name: 'get_me', arguments: {} }) as any;
                     let profile: any = {};
                     if (meRes.content && meRes.content[0].text) {

@@ -34,8 +34,25 @@ export const initializeBot = async () => {
     console.error(`Unhandled bot error for update ${ctx?.update?.update_id}:`, err);
   });
 
-  bot.launch();
-  console.log('-> 🤖 NewtonClaw Bot is awake and listening...');
+  // Drop any lingering polling session from a previous instance (e.g. Render restart)
+  await bot.telegram.deleteWebhook({ drop_pending_updates: false });
+
+  const launchWithRetry = async (attempt = 1): Promise<void> => {
+    try {
+      bot.launch();
+      console.log('-> 🤖 NewtonClaw Bot is awake and listening...');
+    } catch (err: any) {
+      if (err?.response?.error_code === 409 && attempt <= 3) {
+        const delay = attempt * 5000;
+        console.warn(`-> ⚠️ Bot 409 conflict, retrying in ${delay / 1000}s (attempt ${attempt}/3)...`);
+        await new Promise(res => setTimeout(res, delay));
+        return launchWithRetry(attempt + 1);
+      }
+      throw err;
+    }
+  };
+
+  await launchWithRetry();
   
   return bot;
 };
