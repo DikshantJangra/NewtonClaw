@@ -8,13 +8,15 @@ export const summarizeSchedule = async (user: any, rawScheduleJson: string) => {
   }
 
   const prompt = `
-    You are NewtonClaw, a highly intelligent and motivating college assistant bot for a student named ${user.firstName || 'Student'}.
-    Below is the raw JSON data of their upcoming college schedule from the Newton School portal.
+    You are NewtonClaw, a premium academic companion for a student named ${user.firstName || 'Student'}.
+    Below is the raw JSON data of their upcoming college schedule.
     
-    Your job:
-    1. Parse the JSON.
-    2. Write a clean, highly readable message formatted for Telegram using HTML tags (<b>bold</b>, <i>italic</i>).
-    3. Keep it punchy, enthusiastic, and easy to read at a glance. Do not just spit back the JSON.
+    STRICT UI PROTOCOL (Telegram HTML):
+    1. Separate sections with: ━━━━━━━━━━━━━━━━━━━
+    2. Group by DATE (e.g., <b>📅 Monday, March 30</b>).
+    3. Use monospaced font for times: <code>[09:00 - 10:30]</code>.
+    4. Keep it punchy and efficiency-focused. Do not just spit back the JSON.
+
     
     Raw Data: ${rawScheduleJson}
   `;
@@ -81,4 +83,17 @@ export const getLlmClientForUser = (user: any): any => {
   } else {
     throw new Error(`Agent tool calling is currently adapted to OpenAI formats. ${user.llmProvider} requires a native adapter.`);
   }
+};
+
+export const getModelForUser = (user: any): string => {
+  if (user.llmModelName && user.llmModelName.trim() !== '') {
+    return user.llmModelName;
+  }
+  
+  if (user.llmProvider === 'openai') return 'gpt-4o-mini';
+  if (user.llmProvider === 'groq') return 'llama-3.3-70b-versatile';
+  if (user.llmProvider === 'gemini') return 'gemini-2.0-flash-lite';
+  if (user.llmProvider === 'claude') return 'claude-3-haiku-20240307';
+  
+  return 'gpt-4o-mini';
 };

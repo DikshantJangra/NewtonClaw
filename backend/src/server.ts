@@ -2,10 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import cron from 'node-cron';
 import { connectDB } from './config/db.js';
-import { bot } from './bot/setup.js';
-import { setupLoginCommand } from './bot/commands/login.js';
-import { setupScheduleCommand } from './bot/commands/schedule.js';
-import { setupStartCommand } from './bot/commands/start.js';
+import { initializeBot } from './bot/index.js';
 import { runZombieHunter } from './jobs/zombieHunter.js';
 import { McpPool } from './services/mcp/pool.js';
 
@@ -14,12 +11,8 @@ const startServer = async () => {
 
   await runZombieHunter();
 
-  setupStartCommand(bot);
-  setupLoginCommand(bot);
-  setupScheduleCommand(bot);
+  const bot = await initializeBot();
 
-  bot.launch();
-  console.log('-> 🤖 Telegram Bot is awake and listening...');
 
   // HTTP server so Render has a port to bind to
   const app = express();
@@ -51,6 +44,9 @@ const startServer = async () => {
 
   process.once('SIGINT', () => shutdown('SIGINT'));
   process.once('SIGTERM', () => shutdown('SIGTERM'));
+
+  process.on('uncaughtException', (err) => console.error('Uncaught Exception:', err));
+  process.on('unhandledRejection', (reason) => console.error('Unhandled Rejection:', reason));
 };
 
 startServer();

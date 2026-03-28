@@ -1,45 +1,51 @@
 import { Telegraf } from 'telegraf';
-import User from '../../models/User.js';
 import { executeToolForUser } from '../../services/mcp/clientFactory.js';
 import { summarizeSchedule } from '../../services/llm/provider.js';
+import { MyContext } from '../types.js';
+import { UI_MESSAGES } from '../ui/messages.js';
 
-export const setupScheduleCommand = (bot: Telegraf) => {
+export const setupScheduleCommand = (bot: Telegraf<MyContext>) => {
   bot.command('schedule', async (ctx) => {
-    const telegramId = ctx.from.id.toString();
-    
-    // 1. Fetch user from DB
-    const user = await User.findOne({ telegramId });
-    if (!user || !user.isConfigured) {
-      return ctx.reply("⚠️ You need to log in first! Type /login");
+    if (!ctx.user || !ctx.user.isConfigured) {
+      return ctx.reply("⚠️ <b>Account not configured.</b> Please type /start to set up your AI Brain.", { parse_mode: 'HTML' });
     }
 
-    const processingMsg = await ctx.reply("🔍 Digging into the Newton Portal...");
+    const processingMsg = await ctx.reply("🔍 <b>Digging into the Newton Portal...</b>", { parse_mode: 'HTML' });
+    await ctx.sendChatAction('typing');
 
     try {
-      // 2. Fetch raw data securely via our new Multi-Tenant Factory
-      const rawData = await executeToolForUser(user, "get_upcoming_schedule");
+      // 1. Fetch raw data securely via Multi-Tenant Factory
+      const rawData = await executeToolForUser(ctx.user, "get_upcoming_schedule");
       
-      await ctx.telegram.editMessageText(ctx.chat.id, processingMsg.message_id, undefined, "🧠 AI is formatting your schedule...");
+      await ctx.telegram.editMessageText(ctx.chat!.id, processingMsg.message_id, undefined, "🧠 <b>AI is formatting your schedule...</b>", { parse_mode: 'HTML' });
 
-      // 3. Make the LLM format it beautifully
-      // The MCP returns an array of content blocks, we stringify it for the LLM
-      const formattedMessage = await summarizeSchedule(user, JSON.stringify(rawData));
+      // 2. LLM summarizing
+      const formattedMessage = await summarizeSchedule(ctx.user, JSON.stringify(rawData));
 
-      // 4. Send the final polished message
-      await ctx.telegram.editMessageText(ctx.chat.id, processingMsg.message_id, undefined, formattedMessage, { parse_mode: 'HTML' });
+      // 3. Final polished message
+      await ctx.telegram.editMessageText(
+        ctx.chat!.id, 
+        processingMsg.message_id, 
+        undefined, 
+        formattedMessage, 
+        { parse_mode: 'HTML' }
+      );
 
     } catch (error: any) {
       console.error("Schedule Error:", error);
       const msg: string = error?.error?.message ?? error?.message ?? JSON.stringify(error).slice(0, 300);
+      
+      let errorResponse = UI_MESSAGES.ERROR_GENERIC;
+      
       if (error?.code === 'invalid_api_key' || msg.includes('Invalid API Key')) {
-          await ctx.telegram.editMessageText(ctx.chat.id, processingMsg.message_id, undefined, "❌ Invalid API Key. Please run /start to set a new one.");
+          errorResponse = "❌ <b>Invalid API Key.</b> Please run /start to set a new one.";
       } else if (msg.includes("Authentication required") || msg.includes("401")) {
-          await ctx.telegram.editMessageText(ctx.chat.id, processingMsg.message_id, undefined, "❌ Your session expired. Please type /login to reconnect.");
+          errorResponse = "❌ <b>Your session expired.</b> Please type /login to reconnect.";
       } else if (error?.status === 429 || msg.includes("429") || msg.includes("Too Many Requests") || msg.includes("quota")) {
-          await ctx.telegram.editMessageText(ctx.chat.id, processingMsg.message_id, undefined, "⚠️ Your AI API key has hit its rate limit or daily quota.\n\nPlease wait a while and try again, or use /start to set a new API key.");
-      } else {
-          await ctx.telegram.editMessageText(ctx.chat.id, processingMsg.message_id, undefined, `❌ Something went wrong:\n\n<code>${msg.slice(0, 300)}</code>`, { parse_mode: 'HTML' });
+          errorResponse = "⚠️ <b>API Rate Limit!</b> Your AI key has hit its limit. Please wait or use /start to set a new key.";
       }
+
+      await ctx.telegram.editMessageText(ctx.chat!.id, processingMsg.message_id, undefined, errorResponse, { parse_mode: 'HTML' });
     }
   });
 };
