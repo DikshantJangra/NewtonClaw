@@ -18,10 +18,20 @@ export const KEYBOARDS = {
       Markup.button.callback('🎯 Strategy', 'action_snipe')
     ],
     [
-      Markup.button.callback('⏰ Alerts', 'action_cron_setup'),
-      Markup.button.callback('⚙️ Reconfig', 'update_api_key')
+      Markup.button.switchToCurrentChat('👀 Watch', '/watch '),
+      Markup.button.switchToCurrentChat('⚔️ Compete', '/compete ')
     ],
     [
+      Markup.button.switchToCurrentChat('⚡ Power', '/power '),
+      Markup.button.switchToCurrentChat('🔥 Roast', '/roast '),
+      Markup.button.switchToCurrentChat('📚 Review', '/review ')
+    ],
+    [
+      Markup.button.callback('📋 Watchlist', 'action_watchlist'),
+      Markup.button.callback('⏰ Alerts', 'action_cron_setup')
+    ],
+    [
+      Markup.button.callback('⚙️ Reconfig', 'update_api_key'),
       Markup.button.callback('🔐 Wipe Session', 'action_logout')
     ]
   ]),

@@ -99,14 +99,23 @@ Data: ${JSON.stringify(urgentAssignments)}
 };
 
 export const runPendingAssignmentsCron = (bot: Telegraf<any>) => {
-  // TEST MODE: Check every 30 seconds for rapid verification
-  cron.schedule('*/30 * * * * *', async () => {
+  // PRODUCTION MODE: Check every 30 minutes
+  cron.schedule('0 */30 * * * *', async () => {
     const user = getLocalUser();
     if (user.cronPendingAssignments.enabled && user.isConfigured && user.accessToken) {
-      if (process.env.DEBUG) console.log("-> ⏰ Running Proactive Assignment Check (30s Test Mode)...");
+      if (process.env.DEBUG) console.log("-> ⏰ Running Proactive Assignment Check...");
       await processUserBriefing(bot, user);
     }
   });
+  
+  // TEST MODE: Check every 30 seconds for rapid verification
+  // cron.schedule('*/30 * * * * *', async () => {
+  //   const user = getLocalUser();
+  //   if (user.cronPendingAssignments.enabled && user.isConfigured && user.accessToken) {
+  //     if (process.env.DEBUG) console.log("-> ⏰ Running Proactive Assignment Check (30s Test Mode)...");
+  //     await processUserBriefing(bot, user);
+  //   }
+  // });
 };
 
 export const checkAndSendBootupBriefing = async (bot: Telegraf<any>) => {

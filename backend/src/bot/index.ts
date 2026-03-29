@@ -6,6 +6,8 @@ import { setupStartCommand } from './commands/start.js';
 import { setupLoginCommand } from './commands/login.js';
 import { setupScheduleCommand } from './commands/schedule.js';
 import { setupMenuCommand } from './commands/menu.js';
+import { setupWatchCommand } from './commands/watch.js';
+import { setupCompeteCommand } from './commands/compete.js';
 
 // Setup Events
 import { setupTextEvents } from './events/text.js';
@@ -22,6 +24,8 @@ export const initializeBot = async () => {
   setupLoginCommand(bot);
   setupScheduleCommand(bot);
   setupMenuCommand(bot);
+  setupWatchCommand(bot);
+  setupCompeteCommand(bot);
 
   // 3. Register Event Handlers
   setupTextEvents(bot);

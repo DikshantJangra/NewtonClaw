@@ -21,20 +21,20 @@ const brandUserBot = async (token: string) => {
     const api = `https://api.telegram.org/bot${token}`;
     try {
         await Promise.all([
-            fetch(`${api}/setMyName`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'NewtonClaw 🦅' }) }),
+            fetch(`${api}/setMyName`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'NewtonClaw' }) }),
             fetch(`${api}/setMyDescription`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ description: 'Your AI Study Companion for Newton School of Technology. Type /start to begin!' }) }),
-            fetch(`${api}/setMyShortDescription`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ short_description: 'NewtonClaw: Your local-first student assistant.' }) }),
-            fetch(`${api}/setMyCommands`, { 
-                method: 'POST', 
-                headers: { 'Content-Type': 'application/json' }, 
-                body: JSON.stringify({ 
+            fetch(`${api}/setMyShortDescription`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ short_description: 'NewtonClaw: Letting newton in your claws... Start clawing now!' }) }),
+            fetch(`${api}/setMyCommands`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
                     commands: [
                         { command: 'start', description: 'Power up NewtonClaw' },
                         { command: 'login', description: 'Link Newton session' },
                         { command: 'menu', description: 'Show student dashboard' },
                         { command: 'schedule', description: 'Get daily timetable' }
                     ]
-                }) 
+                })
             }),
         ]);
 
@@ -45,8 +45,8 @@ const brandUserBot = async (token: string) => {
             await fetch(`${api}/setMyProfilePhoto`, { method: 'POST', body: form as any, headers: form.getHeaders() });
         }
 
-        spinner.succeed(chalk.green('Bot successfully branded as NewtonClaw 🦅'));
-        
+        spinner.succeed(chalk.green('Bot successfully branded as NewtonClaw'));
+
         // Fetch username and open link
         const meRes = await fetch(`${api}/getMe`);
         const meData = (await meRes.json()) as any;
@@ -76,7 +76,7 @@ const syncNewtonMcpCredentials = async () => {
                     accessToken: data.access_token,
                     expiresAt: data.expires_at || null
                 });
-                
+
                 // Fetch profile to personalize experience
                 const profileSpinner = ora('👤 Fetching your Newton Profile...').start();
                 try {
@@ -86,7 +86,7 @@ const syncNewtonMcpCredentials = async () => {
                         const textBlock = profileRaw.find((c: any) => c.text);
                         if (textBlock) profile = JSON.parse(textBlock.text);
                     }
-                    
+
                     updateLocalUser({
                         firstName: profile.firstName || profile.first_name || 'Student',
                         newtonEmail: profile.email || profile.newtonEmail
@@ -95,7 +95,7 @@ const syncNewtonMcpCredentials = async () => {
                 } catch (e) {
                     profileSpinner.fail(chalk.yellow('Could not fetch profile — using default styling.'));
                 }
-                
+
                 return true;
             }
         }
@@ -129,7 +129,7 @@ export const saveConfig = (config: any, isFullyConfigured = false) => {
 export const runEngineOnboarding = async (): Promise<any> => {
     const user = getLocalUser();
     console.log(chalk.cyanBright.bold('\n[ ENABLING NEURAL ENGINE... ]\n'));
-    
+
     const providerId = await select({
         message: 'Select your preferred Engine Provider:',
         default: user.llmProvider as any,
@@ -147,7 +147,7 @@ export const runEngineOnboarding = async (): Promise<any> => {
     if (providerId !== 'ollama') {
         if (provider.requiresApiKey) {
             const currentMasked = user.llmApiKey ? ` [Current: ${user.llmApiKey.slice(0, 4)}...${user.llmApiKey.slice(-4)}]` : '';
-            apiKey = await password({ 
+            apiKey = await password({
                 message: `Enter your ${provider.name} API Key${currentMasked}:`,
                 mask: '*'
             }) || user.llmApiKey || '';
@@ -291,13 +291,13 @@ const deleteBotConfig = () => {
 
 export const runTelegramOnboarding = async (): Promise<boolean> => {
     const user = getLocalUser();
-    
+
     // Menu if already configured or pending
     console.log(chalk.cyanBright(figlet.textSync("NewtonClaw", { font: "Small" })));
-    
+
     const status = user.telegramBotToken ? chalk.green("Linked") : chalk.yellow("Pending Link");
     console.log(chalk.gray(`\n📱 Telegram Bot Status: ${status}`));
-    
+
     if (user.telegramBotToken) {
         const action = await select({
             message: 'What would you like to do?',
@@ -321,7 +321,7 @@ export const runTelegramOnboarding = async (): Promise<boolean> => {
 
     console.log(chalk.cyan.bold("\n📱 Telegram Neural Extension"));
     console.log(chalk.gray("This allows you to chat with NewtonClaw from your phone."));
-    
+
     const setupTelegram = await confirm({
         message: 'Would you like to connect a Telegram Bot for mobile access?',
         default: true
@@ -330,7 +330,7 @@ export const runTelegramOnboarding = async (): Promise<boolean> => {
         console.log(chalk.gray('  1. Open @BotFather on Telegram.'));
         console.log(chalk.gray('  2. Run /newbot and follow instructions.'));
         const botToken = await password({ message: '  3. Paste your Telegram Bot Token:' });
-        
+
         await brandUserBot(botToken);
         updateLocalUser({ telegramBotToken: botToken, telegramId: 'PENDING' });
         console.log(chalk.green('\n  ✔ Telegram Uplink Ready. Bot branded as NewtonClaw.\n'));

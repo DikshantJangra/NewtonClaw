@@ -9,6 +9,7 @@ export interface IUser {
   firstName?: string;
   accessToken?: string | null;
   expiresAt?: number | null;
+  course_hash?: string | null;
   isConfigured: boolean;
   llmProvider: 'gemini' | 'claude' | 'openai' | 'groq' | 'custom' | 'ollama' | 'anthropic' | 'openrouter' | 'nvidia' | null;
   llmBaseUrl?: string | null;
@@ -20,6 +21,18 @@ export interface IUser {
     enabled: boolean;
     hoursBefore: number;
   };
+  googleAuth?: {
+    access_token?: string | null;
+    refresh_token?: string | null;
+    expiry_date?: number | null;
+    calendar_id: string;
+  };
+  watchlist: {
+    username: string;
+    name: string;
+    lastKnownXp: number;
+    addedAt: string;
+  }[];
 }
 
 const CONFIG_DIR = path.join(os.homedir(), '.newtonclaw');
@@ -33,13 +46,18 @@ if (!fs.existsSync(CONFIG_DIR)) {
 const DEFAULT_USER: IUser = {
   telegramId: '',
   isConfigured: false,
+  course_hash: null,
   llmProvider: null,
   llmApiKey: null,
   onboardingStep: 'NONE',
   cronPendingAssignments: {
     enabled: false,
     hoursBefore: 2
-  }
+  },
+  googleAuth: {
+    calendar_id: 'primary'
+  },
+  watchlist: []
 };
 
 export const getLocalUser = (): IUser => {
@@ -55,6 +73,11 @@ export const getLocalUser = (): IUser => {
   }
 };
 
+export const isGoogleAuthenticated = (): boolean => {
+  const user = getLocalUser();
+  return !!(user.googleAuth && user.googleAuth.refresh_token);
+};
+
 export const updateLocalUser = (updates: Partial<IUser>): IUser => {
   const current = getLocalUser();
   const next = { ...current, ...updates };
@@ -66,7 +89,58 @@ export const updateLocalUser = (updates: Partial<IUser>): IUser => {
       ...updates.cronPendingAssignments
     };
   }
+
+  // Handle nested update for googleAuth
+  if (updates.googleAuth) {
+    next.googleAuth = {
+      ...(current.googleAuth || { calendar_id: 'primary' }),
+      ...updates.googleAuth
+    };
+  }
   
   fs.writeFileSync(DB_PATH, JSON.stringify(next, null, 2));
   return next;
+};
+
+export const addRivalToWatchlist = (username: string, name: string): IUser => {
+  const current = getLocalUser();
+  const watchlist = current.watchlist || [];
+  
+  const cleanDbUsername = username.replace(/^@+/g, '').trim();
+  const normalizedKey = cleanDbUsername.toLowerCase();
+
+  // Check if already in watchlist
+  if (watchlist.some(rival => rival.username.toLowerCase() === normalizedKey)) {
+    return current;
+  }
+
+  const updatedWatchlist = [
+    ...watchlist,
+    {
+      username: cleanDbUsername,
+      name,
+      lastKnownXp: 0,
+      addedAt: new Date().toISOString()
+    }
+  ];
+
+  return updateLocalUser({ watchlist: updatedWatchlist });
+};
+
+export const getRivals = (): IUser['watchlist'] => {
+  return getLocalUser().watchlist || [];
+};
+
+export const updateWatchlistXp = (username: string, newXp: number): IUser => {
+  const current = getLocalUser();
+  const watchlist = current.watchlist || [];
+  
+  const updatedWatchlist = watchlist.map(rival => {
+    if (rival.username === username) {
+      return { ...rival, lastKnownXp: newXp };
+    }
+    return rival;
+  });
+
+  return updateLocalUser({ watchlist: updatedWatchlist });
 };

@@ -6,10 +6,18 @@ import { setupStartCommand } from '../bot/commands/start.js';
 import { setupLoginCommand } from '../bot/commands/login.js';
 import { setupMenuCommand } from '../bot/commands/menu.js';
 import { setupScheduleCommand } from '../bot/commands/schedule.js';
+import { setupSyncCommand } from '../bot/commands/sync.js';
+import { setupWatchCommand } from '../bot/commands/watch.js';
+import { setupCompeteCommand } from '../bot/commands/compete.js';
+import { setupWatchlistCommand } from '../bot/commands/watchlist.js';
+import { setupPowerCommand } from '../bot/commands/power.js';
+import { setupRoastCommand } from '../bot/commands/roast.js';
+import { setupReviewCommand } from '../bot/commands/review.js';
 import { userMiddleware } from '../bot/middlewares/user.js';
 import { MyContext } from '../bot/types.js';
 import { runPendingAssignmentsCron, checkAndSendBootupBriefing } from '../jobs/pendingAssignments.js';
 import { runZombieHunter } from '../jobs/zombieHunter.js';
+import { startOvertakeMonitor } from '../bot/cron/overtake-monitor.js';
 import { McpPool } from '../services/mcp/pool.js';
 import { sanitizeForTelegram } from '../bot/ui/formatters.js';
 
@@ -41,19 +49,13 @@ export const startTelegramDaemon = async () => {
   setupLoginCommand(bot);
   setupMenuCommand(bot);
   setupScheduleCommand(bot);
-
-  // Commands
-  bot.command('login', async (ctx) => {
-    await ctx.reply("🔗 <b>NEWTON SESSION LINK</b>\n\nTo link your Newton session, please run <code>npx newtonclaw</code> in your terminal and complete the authentication wizard.", { parse_mode: 'HTML' });
-  });
-
-  bot.command('menu', async (ctx) => {
-    const user = getLocalUser();
-    if (!user.isConfigured) {
-        return await ctx.reply("💬 <b>NEURAL UPLINK NOT CONFIGURED</b>\n\nPlease finish terminal setup first!", { parse_mode: 'HTML' });
-    }
-    await ctx.reply(sanitizeForTelegram(UI_MESSAGES.GREETING(user.firstName || 'Student')), { parse_mode: 'HTML' });
-  });
+  setupSyncCommand(bot);
+  setupWatchCommand(bot);
+  setupCompeteCommand(bot);
+  setupWatchlistCommand(bot);
+  setupPowerCommand(bot);
+  setupRoastCommand(bot);
+  setupReviewCommand(bot);
 
   // Catch-all processor (Unified Brain)
   bot.on('message', async (ctx, next) => {
@@ -77,16 +79,41 @@ export const startTelegramDaemon = async () => {
     }
   });
 
+  // 4. Register Telegram System Commands (The '/' menu)
+  const { setupSystemMenu } = await import('../bot/setupMenu.js');
+  await setupSystemMenu(bot);
+
   // Local Jobs (Silenced)
   runPendingAssignmentsCron(bot);
-  await checkAndSendBootupBriefing(bot);
+  startOvertakeMonitor(bot);
+  
+  // Non-blocking bootup briefing
+  checkAndSendBootupBriefing(bot).catch(err => {
+    console.error("-> ⚠️ Boot briefing failed:", err);
+  });
 
-  bot.launch();
-  // console.log("📡 Telegram Daemon Active. Chat on your phone!");
+  const launchWithRetry = async (attempt = 1): Promise<void> => {
+    try {
+      await bot.launch();
+      console.log('-> 🤖 NewtonClaw Bot is Listening on Mobile! (Daemon Mode)');
+      console.log('-> 🚦 Use /menu to interact with the dashboard.');
+    } catch (err: any) {
+      if ((err?.response?.error_code === 409 || err.message?.includes('409')) && attempt <= 3) {
+        const delay = attempt * 5000;
+        console.warn(`-> ⚠️ Bot conflict, retrying in ${delay / 1000}s (attempt ${attempt}/3)...`);
+        await new Promise(res => setTimeout(res, delay));
+        return launchWithRetry(attempt + 1);
+      }
+      throw err;
+    }
+  };
+
+  await launchWithRetry();
 
   const shutdown = async (signal: string) => {
     bot.stop(signal);
     await McpPool.getInstance().shutdownAll();
+    console.log(`-> 🛑 Daemon stopped (${signal})`);
   };
 
   process.once('SIGINT', () => shutdown('SIGINT'));
@@ -96,7 +123,7 @@ export const startTelegramDaemon = async () => {
   bot.catch((err, ctx) => {
     console.error(`🔴 CRITICAL TELEGRAM ERROR for user ${ctx.from?.id}:`, err);
     try {
-        ctx.reply("⚠️ **SYSTEM FRICTION DETECTED**\n\nSomething went sideways in the neural uplink. This is usually transient — if it persists, please check your terminal for status lights.", { parse_mode: 'HTML' }).catch(() => {});
+        ctx.reply("⚠️ **SYSTEM FRICTION DETECTED**\n\nSomething went sideways in the neural uplink. If this persists, please check your terminal status or re-run `npm run cli` / /bot setup.", { parse_mode: 'HTML' }).catch(() => {});
     } catch(e) {}
   });
 };

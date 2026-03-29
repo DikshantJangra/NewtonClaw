@@ -82,6 +82,29 @@ export const setupMenuCommand = (bot: Telegraf<MyContext>) => {
   bot.action('action_drill',   (ctx) => handleAction(ctx, 'action_drill'));
   bot.action('action_snipe',   (ctx) => handleAction(ctx, 'action_snipe'));
 
+  bot.action('action_watchlist', async (ctx) => {
+    await ctx.answerCbQuery();
+    const { getRivals } = await import('../../config/store.js');
+    const rivals = getRivals();
+    
+    if (!rivals || rivals.length === 0) {
+      return ctx.replyWithHTML(
+        "📋 <b>YOUR HITLIST IS EMPTY</b>\n\nYou aren't watching any rivals. Use <code>/watch username</code> to add someone to your list!"
+      );
+    }
+
+    let message = "📋 <b>YOUR HITLIST</b>\n━━━━━━━━━━━━━━━━━━\n";
+    
+    [...rivals].sort((a, b) => (b.lastKnownXp || 0) - (a.lastKnownXp || 0)).forEach((rival, index) => {
+      const xpStr = rival.lastKnownXp ? `<code>${rival.lastKnownXp.toLocaleString()} XP</code>` : '<i>Tracking...</i>';
+      message += `<b>${index + 1}.</b> ${rival.name} (@${rival.username})\n       ${xpStr}\n`;
+    });
+    
+    message += "━━━━━━━━━━━━━━━━━━\n<i>Tip: Click /compete to calculate the grind!</i>";
+
+    return ctx.replyWithHTML(message);
+  });
+
 
   bot.action('action_cron_setup', async (ctx) => {
     await ctx.answerCbQuery();
