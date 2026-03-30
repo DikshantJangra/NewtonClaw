@@ -311,7 +311,7 @@ export const startCliMode = async () => {
                 spin.stop();
                 console.log(chalk.green(`\n👀 [${name}] (@${username}) added to your hitlist. Sharp claws ready.\n`));
             } catch(e) {
-                spin.fail(chalk.red(`\n[✖] Target @${username} - not found on Newton School. Recheck the username.\n`));
+                spin.fail(chalk.red(`\n[✖] Target @${username} -not found on Newton School. Recheck the username.\n`));
             }
             continue;
         }
