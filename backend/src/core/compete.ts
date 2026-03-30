@@ -46,13 +46,34 @@ export async function generateCompeteReport(
   selectedCourseHash?: string, 
   precomputedTargetXp?: number,
   precomputedTargetName?: string,
-  precomputedTargetRank?: number | string
+  precomputedTargetRank?: number | string,
+  precomputedTargetCourseTitle?: string
 ) {
   const user = getLocalUser();
   
-  // Step A: Fetch current user stats for the SELECTED course
-  const myHash = selectedCourseHash || user.course_hash || '8adqgomb044s';
-  const myStats = await fetchMyStats({ ...user, course_hash: myHash });
+  // Step A: Fetch current user stats with a Smart Fallback for cross-branch access
+  let myHash = selectedCourseHash || user.course_hash || '8adqgomb044s';
+  let myStats;
+
+  try {
+    myStats = await fetchMyStats({ ...user, course_hash: myHash });
+  } catch (error: any) {
+    const errorMsg = error.message.toLowerCase();
+    // If we hit a 404 or MCP error -32603, it's likely a cross-branch permission error
+    if (selectedCourseHash && (errorMsg.includes('404') || errorMsg.includes('-32603') || errorMsg.includes('unauthorized'))) {
+      const defaultHash = user.course_hash || '8adqgomb044s';
+      
+      // Only retry if the failed hash wasn't already our default hash
+      if (myHash !== defaultHash) {
+        myHash = defaultHash;
+        myStats = await fetchMyStats({ ...user, course_hash: myHash });
+      } else {
+        throw error;
+      }
+    } else {
+      throw error;
+    }
+  }
   
   if (!myStats || myStats.totalXp === undefined) {
     throw new Error("Unable to fetch your current XP for this course. Please ensure your session is active.");
@@ -63,6 +84,7 @@ export async function generateCompeteReport(
   let targetName = precomputedTargetName || 'Unknown Rival';
   let targetRank: number | string = precomputedTargetRank || 'N/A';
   let targetSource = (precomputedTargetXp !== undefined) ? 'interactive' : 'none';
+  let targetCourseTitle = precomputedTargetCourseTitle || 'Unknown Course';
 
   // If we don't have precomputed data (e.g. CLI called directly or Rank #1 logic)
   if (!precomputedTargetXp) {
@@ -85,6 +107,7 @@ export async function generateCompeteReport(
         targetName = rivalInTop20.name || targetUsername;
         targetRank = rivalInTop20.rank || 'Top 20';
         targetSource = 'leaderboard';
+        targetCourseTitle = 'Main Battlefield';
       } else {
         // Not in Top 20, use the API fetcher
         const scrapedData = await fetchRivalApi(targetUsername);
@@ -95,6 +118,7 @@ export async function generateCompeteReport(
           targetName = scrapedData.name;
           targetRank = firstCourse.rank;
           targetSource = 'scraper';
+          targetCourseTitle = firstCourse.title;
         } else {
           throw new Error(`User not found or profile is private.`);
         }
@@ -107,6 +131,7 @@ export async function generateCompeteReport(
         targetName = boss.name || 'The Legend';
         targetRank = 1;
         targetSource = 'leaderboard';
+        targetCourseTitle = 'Main Battlefield';
       } else {
         throw new Error("Target #1 player not found (leaderboard empty). Please specify a username.");
       }
@@ -130,6 +155,7 @@ export async function generateCompeteReport(
       name: targetName,
       xp: targetXp,
       rank: targetRank ?? 'N/A',
+      courseTitle: targetCourseTitle,
       source: targetSource
     },
     grindReport

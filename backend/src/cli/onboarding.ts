@@ -129,86 +129,117 @@ export const saveConfig = (config: any, isFullyConfigured = false) => {
 export const runEngineOnboarding = async (): Promise<any> => {
     const user = getLocalUser();
     console.log(chalk.cyanBright.bold('\n[ ENABLING NEURAL ENGINE... ]\n'));
+    console.log(chalk.gray('Note: The intelligence of your selected engine directly dictates NewtonClaw\'s reasoning power.\nStronger models (Claude/GPT-4o) mean sharper claws and better accuracy.'));
 
-    const providerId = await select({
-        message: 'Select your preferred Engine Provider:',
-        default: user.llmProvider as any,
-        choices: Object.entries(LLM_PROVIDERS).map(([id, info]) => ({
-            name: info.name,
-            value: id as LlmProvider,
-            description: info.description
-        }))
-    });
+    const PROVIDER_PRIORITY: Record<string, number> = {
+        anthropic: 1, // Strongest Recommendation
+        openai: 2,    // High Power
+        nvidia: 3,    // High Power / Free
+        gemini: 4,
+        groq: 5,
+        openrouter: 6,
+        ollama: 10,   // Privacy/Local
+        custom: 20
+    };
 
-    const provider = LLM_PROVIDERS[providerId];
-    let apiKey = user.llmApiKey || '';
-    let chosenModel = user.llmModelName || '';
-
-    if (providerId !== 'ollama') {
-        if (provider.requiresApiKey) {
-            const currentMasked = user.llmApiKey ? ` [Current: ${user.llmApiKey.slice(0, 4)}...${user.llmApiKey.slice(-4)}]` : '';
-            apiKey = await password({
-                message: `Enter your ${provider.name} API Key${currentMasked}:`,
-                mask: '*'
-            }) || user.llmApiKey || '';
-        }
-
-        if (provider.models && provider.models.length > 0) {
-            const modelChoices = provider.models.map(m => ({
-                name: m.recommended ? `${m.name} [Recommended]` : m.name,
-                value: m.id
-            }));
-            modelChoices.push({ name: '✎  Enter custom model ID manually', value: '_custom_' });
-
-            const selection = await select({
-                message: `Select ${provider.name} Model:`,
-                default: user.llmModelName || undefined,
-                choices: modelChoices
-            });
-
-            chosenModel = selection === '_custom_'
-                ? await input({ message: `Enter ${provider.name} Model ID:`, default: user.llmModelName || provider.defaultModel })
-                : selection;
-        } else if (providerId === 'custom') {
-            chosenModel = await input({ message: 'Enter Model Name (e.g., llama-3.1-8b):', default: user.llmModelName || provider.defaultModel });
-        } else {
-            chosenModel = provider.defaultModel;
-        }
-    } else {
-        // Ollama Logic (Same as before but with defaults)
-        const diagSpinner = ora('Locating Local Ollama Daemon...').start();
-        const isReady = await checkOllamaStatus();
-        if (!isReady) {
-            diagSpinner.fail('Ollama daemon not detected!');
-            process.exit(1);
-        }
-        diagSpinner.succeed('Ollama connection established.');
-
-        const listRes = await ollama.list().catch(() => ({ models: [] }));
-        const choices = listRes.models.map(m => ({ name: m.name, value: m.name }));
-        choices.push({ name: '⭳ Download a New Model...', value: '_new_' });
-
-        chosenModel = await select({
-            message: 'Select a Local Model:',
-            default: user.llmModelName || undefined,
-            choices: choices
+    const providerChoices = Object.entries(LLM_PROVIDERS)
+        .sort(([a], [b]) => (PROVIDER_PRIORITY[a] || 99) - (PROVIDER_PRIORITY[b] || 99))
+        .map(([id, info]) => {
+            let name = info.name;
+            if (id === 'anthropic' || id === 'openai') name = `${name} ${chalk.green('[RECOMMENDED]')}`;
+            if (id === 'nvidia') name = `${name} ${chalk.cyan('[FREE TIER]')}`;
+            
+            return {
+                name,
+                value: id as LlmProvider,
+                description: info.description
+            };
         });
 
-        if (chosenModel === '_new_') {
-            chosenModel = await input({ message: 'Enter model tag:', default: 'qwen2.5-coder:7b' });
-            const pull = await confirm({ message: `Download ${chosenModel}?`, default: true });
-            if (pull) {
-                const pullSpinner = ora(`Pulling ${chosenModel}...`).start();
-                await pullModel(chosenModel, (s) => pullSpinner.text = s);
-                pullSpinner.succeed();
+    while (true) {
+        const providerId = await select({
+            message: 'Select your preferred Engine Provider:',
+            default: user.llmProvider as any,
+            choices: providerChoices
+        });
+
+        const provider = LLM_PROVIDERS[providerId];
+        let apiKey = user.llmApiKey || '';
+        let chosenModel = user.llmModelName || '';
+
+        if (providerId !== 'ollama') {
+            if (provider.requiresApiKey) {
+                const currentMasked = user.llmApiKey ? ` [Current: ${user.llmApiKey.slice(0, 4)}...${user.llmApiKey.slice(-4)}]` : '';
+                apiKey = await password({
+                    message: `Enter your ${provider.name} API Key${currentMasked}:`,
+                    mask: '*'
+                }) || user.llmApiKey || '';
+            }
+
+            if (provider.models && provider.models.length > 0) {
+                const sortedModels = [...provider.models].sort((a, b) => (b.strengthPriority || 0) - (a.strengthPriority || 0));
+                const modelChoices = sortedModels.map(m => ({
+                    name: m.recommended ? `${m.name} ${chalk.green('[Recommended]')}` : m.name,
+                    value: m.id
+                }));
+                modelChoices.push({ name: '✎  Enter custom model ID manually', value: '_custom_' });
+                modelChoices.push({ name: '🔙 Back', value: '_back_' });
+
+                const selection = await select({
+                    message: `Select ${provider.name} Model:`,
+                    default: user.llmModelName || undefined,
+                    choices: modelChoices
+                });
+
+                if (selection === '_back_') continue;
+
+                chosenModel = selection === '_custom_'
+                    ? await input({ message: `Enter ${provider.name} Model ID:`, default: user.llmModelName || provider.defaultModel })
+                    : selection;
+            } else if (providerId === 'custom') {
+                chosenModel = await input({ message: 'Enter Model Name (e.g., llama-3.1-8b):', default: user.llmModelName || provider.defaultModel });
+            } else {
+                chosenModel = provider.defaultModel;
+            }
+        } else {
+            // Ollama Logic (Same as before but with defaults)
+            const diagSpinner = ora('Locating Local Ollama Daemon...').start();
+            const isReady = await checkOllamaStatus();
+            if (!isReady) {
+                diagSpinner.fail('Ollama daemon not detected!');
+                process.exit(1);
+            }
+            diagSpinner.succeed('Ollama connection established.');
+
+            const listRes = await ollama.list().catch(() => ({ models: [] }));
+            const choices = listRes.models.map(m => ({ name: m.name, value: m.name }));
+            choices.push({ name: '⭳ Download a New Model...', value: '_new_' });
+            choices.push({ name: '🔙 Back', value: '_back_' });
+
+            chosenModel = await select({
+                message: 'Select a Local Model:',
+                default: user.llmModelName || undefined,
+                choices: choices
+            });
+
+            if (chosenModel === '_back_') continue;
+
+            if (chosenModel === '_new_') {
+                chosenModel = await input({ message: 'Enter model tag:', default: 'qwen2.5-coder:7b' });
+                const pull = await confirm({ message: `Download ${chosenModel}?`, default: true });
+                if (pull) {
+                    const pullSpinner = ora(`Pulling ${chosenModel}...`).start();
+                    await pullModel(chosenModel, (s) => pullSpinner.text = s);
+                    pullSpinner.succeed();
+                }
             }
         }
-    }
 
-    const config = { provider: providerId, model: chosenModel, apiKey };
-    saveConfig(config, true);
-    console.log(chalk.green('\n[✔] Engine Configuration Updated.'));
-    return config;
+        const config = { provider: providerId, model: chosenModel, apiKey };
+        saveConfig(config, true);
+        console.log(chalk.green('\n[✔] Engine Configuration Updated.'));
+        return config;
+    }
 };
 
 export const runCronOnboarding = async (): Promise<void> => {
@@ -243,16 +274,31 @@ export const runOnboarding = async (): Promise<any> => {
     await runCronOnboarding();
     await runTelegramOnboarding();
 
-    // Newton Auth
+    // Newton MCP Link
     const user = getLocalUser();
     if (!user.accessToken) {
-        console.log(chalk.cyanBright.bold('\n[ AUTHORIZING NEWTON SESSION... ]\n'));
-        const ready = await confirm({ message: 'Are you ready to authorize via browser?', default: true });
-        if (ready) {
-            const { spawnSync } = await import('child_process');
-            const cmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';
-            spawnSync(cmd, ['-y', '@newtonschool/newton-mcp@latest', 'login'], { stdio: 'inherit' });
-            await syncNewtonMcpCredentials();
+        console.log(chalk.cyanBright.bold('\n[ ACTIVATING NEWTON MCP LINK... ]\n'));
+        console.log(chalk.gray('NewtonClaw needs an active MCP connection to pull your dashboard, missions, and XP metrics.'));
+
+        while (true) {
+            await input({ message: 'Press Enter to launch browser and authorize the Newton MCP Link...' });
+
+            const spin = ora(chalk.cyan('Launching browser...')).start();
+            try {
+                spin.stop();
+                const { spawnSync } = await import('child_process');
+                const cmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+                spawnSync(cmd, ['-y', '@newtonschool/newton-mcp@latest', 'login'], { stdio: 'inherit' });
+                
+                const success = await syncNewtonMcpCredentials();
+                if (success) {
+                    console.log(chalk.green('\n[✔] Newton MCP Link successfully activated!\n'));
+                    break;
+                }
+            } catch (e) {
+                console.log(chalk.red('\n[✖] MCP link flow failed. Re-initiating...'));
+            }
+            console.log(chalk.yellow('\n[!] MCP link not detected. Please ensure you logged in correctly in the browser.\n'));
         }
     }
 

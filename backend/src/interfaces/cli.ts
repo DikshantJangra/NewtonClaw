@@ -16,7 +16,7 @@ import { listenForCodeAndExchange } from '../interfaces/google-calendar.js';
 import { performSync } from '../core/calendar-sync.js';
 import { generateGoogleDeepLink } from '../utils/calendar-links.js';
 import { generateCompeteReport } from '../core/compete.js';
-import { addRivalToWatchlist, getRivals } from '../config/store.js';
+import { addRivalToWatchlist, getRivals, removeRivalFromWatchlist } from '../config/store.js';
 import { fetchRivalApi, fetchRawProfile } from './newton-scraper.js';
 import { calculatePowerLevel } from '../core/power-level.js';
 import { generateProfileReview } from '../core/ai-reviewer.js';
@@ -69,6 +69,37 @@ const CLAW_MESSAGES = [
     "Claw.exe has stopped obeying Newton."
 ];
 
+const formatDiff = (youNum: number | string, targetNum: number | string) => {
+  const you = Number(youNum) || 0;
+  const target = Number(targetNum) || 0;
+  const diff = you - target;
+  if (diff > 0) return chalk.green(`+${diff}`);
+  if (diff < 0) return chalk.red(`${diff}`);
+  return chalk.gray(`0`);
+};
+
+const makeRow = (label: string, youStr: string, tgtStr: string, diffStr: string) => {
+  return `│ ${label.padEnd(12)} │ ${youStr.padEnd(12)} │ ${tgtStr.padEnd(12)} │ ${padAnsi(diffStr, 8)} │`;
+};
+
+const drawTugOfWar = (myXp: number, targetXp: number) => {
+    const total = (myXp + targetXp) || 1;
+    const myPct = (myXp / total) * 100;
+    const barLength = 40;
+    const myChars = Math.round((myPct / 100) * barLength);
+    const rChars = Math.max(0, barLength - myChars);
+    
+    const left = chalk.cyan('█'.repeat(myChars));
+    const right = chalk.magenta('░'.repeat(rChars));
+    return `  [${left}${right}]`;
+};
+
+const padAnsi = (str: string, length: number) => {
+    const stripped = str.replace(/\u001B\[[;?]*[0-9;]*[mGJK]/g, '');
+    const pad = ' '.repeat(Math.max(0, length - stripped.length));
+    return str + pad;
+};
+
 export const startCliMode = async () => {
     let config = loadConfig();
     let user = getLocalUser();
@@ -108,11 +139,19 @@ export const startCliMode = async () => {
         const user = getLocalUser(); // Always fetch the latest state (Engine, Tokens, etc)
         const userInput = await autocomplete({
             message: chalk.greenBright('❯ You:'),
-            emptyText: '',
-            suggestOnly: true,
+            emptyText: chalk.gray('Type / for commands...'),
+            suggestOnly: false,
             source: async (q) => {
-                if (!q?.startsWith('/')) return [];
-                return SLASH_COMMANDS.filter(c => c.value.startsWith(q));
+                const query = q || '';
+                if (!query.startsWith('/') && query.trim().length > 0) {
+                    return [{ name: `💬 Message: ${chalk.white(query)}`, value: query }];
+                }
+                const matches = SLASH_COMMANDS.filter(c => c.value.toLowerCase().startsWith(query.toLowerCase()));
+                if (matches.length > 0) return matches;
+                if (query.trim().length > 0) {
+                     return [{ name: `💬 Run Query: ${chalk.white(query)}`, value: query }];
+                }
+                return [];
             }
         });
 
@@ -165,13 +204,17 @@ export const startCliMode = async () => {
             if (!shouldSync) {
                 console.log(chalk.yellow('You haven\'t linked Google Calendar yet. How would you like to proceed?'));
                 
+            while (true) {
                 const choice = await select({
                     message: 'Select Sync Method:',
                     choices: [
                         { name: '⚡ Full Auto-Sync (Requires 1-time Google Login)', value: 'auto' },
-                        { name: '🔗 Manual Links (Get clickable links for every lecture, no login)', value: 'manual' }
+                        { name: '🔗 Manual Links (Get clickable links for every lecture, no login)', value: 'manual' },
+                        { name: '🔙 Back', value: 'back' }
                     ]
                 });
+
+                if (choice === 'back') break;
 
                 if (choice === 'manual') {
                     const spinner = ora('Fetching multiple portal schedules for manual sync...').start();
@@ -200,7 +243,7 @@ export const startCliMode = async () => {
                         
                         if (combinedEvents.length === 0) {
                             console.log(chalk.yellow('\n[!] No upcoming lectures found in your account.\n'));
-                            continue;
+                            break;
                         }
 
                         console.log(chalk.greenBright('\n📅 COMBINED NEWTON SCHEDULE (Manual Save):'));
@@ -218,15 +261,16 @@ export const startCliMode = async () => {
                             count++;
                         }
                         console.log('\n');
-                        continue;
+                        break;
                     } catch (e: any) {
                         spinner.fail(chalk.red(`Failed to fetch schedule: ${e.message}`));
-                        continue;
+                        break;
                     }
                 } else {
                     console.log(chalk.yellow('\n[!] ⚡ Full Auto-Sync via Google OAuth is coming soon! Stay tuned. 🚀\n'));
-                    continue;
+                    break;
                 }
+            }
             }
 
             if (shouldSync) {
@@ -269,49 +313,90 @@ export const startCliMode = async () => {
         }
 
         if (userMessage.startsWith('/watch')) {
-            const parts = userMessage.split(' ');
-            if (parts.length < 2) {
-                const rivals = getRivals();
-                if (rivals.length === 0) {
-                    console.log(chalk.yellow('\n  Hitlist is empty! Use `/watch <username>` to scope out rivals.\n'));
-                    continue;
-                }
-                const spinner = ora(chalk.cyan('Scanning hitlist profiles...')).start();
+            const handleAdd = async (username: string) => {
+                const spin = ora(chalk.cyan(`Verifying Newton profile for @${username}...`)).start();
                 try {
-                    const profilePromises = rivals.map(async (r, i) => {
-                        try {
-                            const raw = await fetchRawProfile(r.username);
-                            const links = extractSocialLinks(raw.social_profiles || []);
-                            let indicators = '';
-                            if (links.github) indicators += ' [🐙]';
-                            if (links.leetcode) indicators += ' [💻]';
-                            if (links.codeforces) indicators += ' [🏆]';
-                            return `  ${i + 1}. ${chalk.white.bold(r.name || r.username)} (${(r.lastKnownXp || 0).toLocaleString()} XP)${chalk.cyan(indicators)}`;
-                        } catch (e: any) {
-                            return `  ${i + 1}. ${chalk.white.bold(r.name || r.username)} (${(r.lastKnownXp || 0).toLocaleString()} XP)`;
-                        }
-                    });
-                    const lines = await Promise.all(profilePromises);
-                    spinner.stop();
-                    console.log(chalk.yellow.bold('\n      👀   RIVAL HITLIST   👀'));
-                    console.log(chalk.gray('  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━'));
-                    lines.forEach(line => console.log(line));
-                    console.log(chalk.gray('  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n'));
-                } catch(e: any) {
-                    spinner.fail('Failed to load hitlist data.');
+                    const profile = await fetchRawProfile(username);
+                    const name = profile.first_name ? `${profile.first_name} ${profile.last_name || ''}`.trim() : username;
+                    addRivalToWatchlist(username, name);
+                    spin.succeed(chalk.green(`\n👀 [${name}] (@${username}) added to your hitlist. Sharp claws ready.\n`));
+                } catch(e) {
+                    spin.fail(chalk.red(`\n[✖] Target @${username} not found on Newton School.\n`));
                 }
+            };
+
+            const parts = userMessage.split(' ');
+            if (parts.length > 1) {
+                const username = parts[1].replace(/^@+/g, '').trim();
+                await handleAdd(username);
                 continue;
             }
-            const username = parts[1].replace(/^@+/g, '').trim();
-            const spin = ora(chalk.cyan(`Verifying Newton profile for @${username}...`)).start();
-            try {
-                const profile = await fetchRawProfile(username);
-                const name = profile.first_name ? `${profile.first_name} ${profile.last_name || ''}`.trim() : username;
-                addRivalToWatchlist(username, name);
-                spin.stop();
-                console.log(chalk.green(`\n👀 [${name}] (@${username}) added to your hitlist. Sharp claws ready.\n`));
-            } catch(e) {
-                spin.fail(chalk.red(`\n[✖] Target @${username} -not found on Newton School. Recheck the username.\n`));
+
+            while (true) {
+                // Interactive Menu
+                const action = await select({
+                    message: '🎯 HITLIST MANAGEMENT',
+                    choices: [
+                        { name: '👀 View Watchlist', value: 'view' },
+                        { name: '➕ Add New Rival', value: 'add' },
+                        { name: '➖ Remove Rival', value: 'remove' },
+                        { name: '🔙 Back', value: 'back' }
+                    ]
+                });
+
+                if (action === 'back') break;
+
+                if (action === 'add') {
+                    const username = await input({ message: 'Enter Newton Username to watch:' });
+                    if (username) await handleAdd(username);
+                } else if (action === 'remove') {
+                    const rivals = getRivals();
+                    if (rivals.length === 0) {
+                        console.log(chalk.yellow('\nHitlist is already empty.\n'));
+                        continue;
+                    }
+                    const toRemove = await select({
+                        message: 'Select rival to remove:',
+                        choices: [
+                            ...rivals.map(r => ({ name: `${r.name} (@${r.username})`, value: r.username })),
+                            { name: '🔙 Back', value: '_back_' }
+                        ]
+                    });
+                    if (toRemove !== '_back_') {
+                        removeRivalFromWatchlist(toRemove);
+                        console.log(chalk.red(`\n🗑️  Removed @${toRemove} from hitlist.\n`));
+                    }
+                } else if (action === 'view') {
+                    const rivals = getRivals();
+                    if (rivals.length === 0) {
+                        console.log(chalk.yellow('\n  Hitlist is empty! Use `/watch <username>` to scope out rivals.\n'));
+                        continue;
+                    }
+                    const spinner = ora(chalk.cyan('Scanning hitlist profiles...')).start();
+                    try {
+                        const profilePromises = rivals.map(async (r, i) => {
+                            try {
+                                const raw = await fetchRawProfile(r.username);
+                                const links = extractSocialLinks(raw.social_profiles || []);
+                                let indicators = '';
+                                if (links.github) indicators += ' [🐙]';
+                                if (links.leetcode) indicators += ' [💻]';
+                                if (links.codeforces) indicators += ' [🏆]';
+                                return `  ${i + 1}. ${chalk.white.bold(r.name || r.username)} (${(r.lastKnownXp || 0).toLocaleString()} XP)${chalk.cyan(indicators)}`;
+                            } catch (e: any) {
+                                return `  ${i + 1}. ${chalk.white.bold(r.name || r.username)} (${(r.lastKnownXp || 0).toLocaleString()} XP)`;
+                            }
+                        });
+                        const lines = await Promise.all(profilePromises);
+                        spinner.stop();
+                        console.log(chalk.yellow.bold('\n      👀   RIVAL HITLIST   👀'));
+                        console.log(chalk.gray('  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━'));
+                        lines.forEach(line => console.log(line));
+                        console.log(chalk.gray('  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n'));
+                    } catch(e: any) {
+                        spinner.fail('Failed to load hitlist data.');
+                    }
+                }
             }
             continue;
         }
@@ -327,6 +412,7 @@ export const startCliMode = async () => {
                 let targetXp: number | undefined;
                 let targetName: string | undefined;
                 let targetRank: number | string | undefined;
+                let targetCourseTitle: string | undefined;
 
                 if (targetUsername) {
                     const data = await fetchRivalApi(targetUsername);
@@ -341,6 +427,7 @@ export const startCliMode = async () => {
                         selectedCourseHash = data.courses[0].hash;
                         targetXp = data.courses[0].xp;
                         targetRank = data.courses[0].rank;
+                        targetCourseTitle = data.courses[0].title;
                     } else {
                         console.log(chalk.cyan(`\nFound ${data.courses.length} battlefields for ${targetName}:`));
                         const choice = await select({
@@ -353,17 +440,30 @@ export const startCliMode = async () => {
                         selectedCourseHash = choice.hash;
                         targetXp = choice.xp;
                         targetRank = choice.rank;
+                        targetCourseTitle = choice.title;
                     }
                 } else scoutSpinner.stop();
 
-                const report = await generateCompeteReport(targetUsername, selectedCourseHash, targetXp, targetName, targetRank);
+                const report = await generateCompeteReport(targetUsername, selectedCourseHash, targetXp, targetName, targetRank, targetCourseTitle);
 
-                let myExtraStats = { leetcode: 0, github: 0, codeforces: 0 };
-                let rivalExtraStats = { leetcode: 0, github: 0, codeforces: 0 };
+                let myExtraStats = { leetcodeSolved: 0, leetcodeRating: 0, githubRepos: 0, githubStars: 0, codeforcesRating: 0 };
+                let rivalExtraStats = { leetcodeSolved: 0, leetcodeRating: 0, githubRepos: 0, githubStars: 0, codeforcesRating: 0 };
                 let hasExternalStats = false;
                 
                 try {
-                    const promises: any[] = [fetchRawProfile(getLocalUser().newtonUsername || '')];
+                    // Check if local user's username is missing, fetch if needed
+                    let myUsername = getLocalUser().newtonUsername;
+                    if (!myUsername) {
+                        try {
+                            const me: any = await executeMcpTool(getLocalUser(), 'get_me', {});
+                            if (me?.username) {
+                                myUsername = me.username;
+                                updateLocalUser({ newtonUsername: myUsername });
+                            }
+                        } catch (e) { /* silent fail */ }
+                    }
+
+                    const promises: any[] = [fetchRawProfile(myUsername || '')];
                     if (targetUsername) promises.push(fetchRawProfile(targetUsername));
                     
                     const responses = await Promise.allSettled(promises);
@@ -373,15 +473,15 @@ export const startCliMode = async () => {
                     const scrapers = [];
                     if (myRaw) {
                         const links = extractSocialLinks(myRaw.social_profiles || []);
-                        if (links.leetcode) scrapers.push(fetchLeetCodeStats(links.leetcode).then(d => myExtraStats.leetcode = d.solved).catch(()=>{}));
-                        if (links.github) scrapers.push(fetchGithubStats(links.github).then(d => myExtraStats.github = d.repos).catch(()=>{}));
-                        if (links.codeforces) scrapers.push(fetchCodeforcesStats(links.codeforces).then(d => myExtraStats.codeforces = d.rating).catch(()=>{}));
+                        if (links.leetcode) scrapers.push(fetchLeetCodeStats(links.leetcode).then(d => { myExtraStats.leetcodeSolved = d.solved; myExtraStats.leetcodeRating = d.rating; }).catch(()=>{}));
+                        if (links.github) scrapers.push(fetchGithubStats(links.github).then(d => { myExtraStats.githubRepos = d.repos; myExtraStats.githubStars = d.stars; }).catch(()=>{}));
+                        if (links.codeforces) scrapers.push(fetchCodeforcesStats(links.codeforces).then(d => myExtraStats.codeforcesRating = d.rating).catch(()=>{}));
                     }
                     if (rivalRaw) {
                         const links = extractSocialLinks(rivalRaw.social_profiles || []);
-                        if (links.leetcode) scrapers.push(fetchLeetCodeStats(links.leetcode).then(d => rivalExtraStats.leetcode = d.solved).catch(()=>{}));
-                        if (links.github) scrapers.push(fetchGithubStats(links.github).then(d => rivalExtraStats.github = d.repos).catch(()=>{}));
-                        if (links.codeforces) scrapers.push(fetchCodeforcesStats(links.codeforces).then(d => rivalExtraStats.codeforces = d.rating).catch(()=>{}));
+                        if (links.leetcode) scrapers.push(fetchLeetCodeStats(links.leetcode).then(d => { rivalExtraStats.leetcodeSolved = d.solved; rivalExtraStats.leetcodeRating = d.rating; }).catch(()=>{}));
+                        if (links.github) scrapers.push(fetchGithubStats(links.github).then(d => { rivalExtraStats.githubRepos = d.repos; rivalExtraStats.githubStars = d.stars; }).catch(()=>{}));
+                        if (links.codeforces) scrapers.push(fetchCodeforcesStats(links.codeforces).then(d => rivalExtraStats.codeforcesRating = d.rating).catch(()=>{}));
                     }
                     if (scrapers.length > 0) {
                         await Promise.allSettled(scrapers);
@@ -389,54 +489,53 @@ export const startCliMode = async () => {
                     }
                 } catch(e) { }
 
-                const drawBattleScale = (myXp: number, targetXp: number) => {
-                    const total = (myXp + targetXp) || 1;
-                    const myPerc = (myXp / total) * 100;
-                    const charCount = 34;
-                    const divider = Math.floor((myPerc / 100) * charCount);
-                    const left = chalk.cyan('━'.repeat(divider));
-                    const marker = chalk.yellow.bold('⚔️');
-                    const right = chalk.magenta('━'.repeat(Math.max(0, charCount - divider)));
-                    return `${left}${marker}${right}`;
-                };
-
                 const myXp = report.myStats.xp;
                 const rXp = report.targetStats.xp;
-                const totalXp = myXp + rXp;
-                const myAdv = ((myXp / (totalXp || 1)) * 100).toFixed(1);
-                const rAdv = ((rXp / (totalXp || 1)) * 100).toFixed(1);
+                const totalXp = (myXp + rXp) || 1;
+                const myAdv = ((myXp / totalXp) * 100).toFixed(0);
+                const rAdv = ((rXp / totalXp) * 100).toFixed(0);
 
-                console.log('\n' + chalk.yellow.bold('      ⚔️   BATTLE REPORT   ⚔️'));
-                console.log(chalk.gray('  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━'));
-                // Show Battlefield
-                console.log(`  🚩 Battlefield: ${chalk.white.bold(report.myStats.courseTitle)}`);
+                console.log('\n' + chalk.gray('========================================================='));
+                console.log(chalk.yellow.bold('                 ⚔️  THE BATTLE ARENA ⚔️'));
+                console.log(chalk.gray('========================================================='));
+                
+                const sameCourse = report.myStats.courseTitle === report.targetStats.courseTitle;
+                console.log(`🚩 BATTLEFIELD: ${chalk.white.bold(sameCourse ? report.myStats.courseTitle : 'Cross-Branch Arena')}`);
 
-                console.log(`\n  ${chalk.cyan.bold('YOU (' + report.myStats.name.toUpperCase() + ')')}            ${chalk.gray('vs')}  ${chalk.magenta.bold(report.targetStats.name.toUpperCase())}`);
-                const myRankStr = report.myStats.rank !== 'N/A' ? `#${report.myStats.rank}` : 'Unranked';
-                const rRankStr = report.targetStats.rank !== 'N/A' ? `#${report.targetStats.rank}` : 'Unranked';
-                console.log(`  ${chalk.cyan('Rank ' + myRankStr.padEnd(16))}  ${chalk.magenta('Rank ' + rRankStr)}`);
-                console.log(`  ${chalk.cyan(report.myStats.xp.toLocaleString() + ' XP'.padEnd(15))}  ${chalk.magenta(report.targetStats.xp.toLocaleString() + ' XP')}`);
+                console.log(`\n${chalk.cyan.bold('[ YOU ]')} ${report.myStats.name.padEnd(20)} ${chalk.magenta.bold('[ TGT ]')} ${report.targetStats.name}`);
+                const myRankPrefix = report.myStats.rank !== 'N/A' ? '👑' : '○';
+                const rRankPrefix = report.targetStats.rank !== 'N/A' ? '💀' : '○';
+                console.log(`${myRankPrefix} ${chalk.cyan(report.myStats.xp.toLocaleString() + ' XP').padEnd(26)} ${rRankPrefix} ${chalk.magenta(report.targetStats.xp.toLocaleString() + ' XP')}`);
+                console.log(chalk.gray('---------------------------------------------------------'));
+
+                console.log(`\n🥊 ${chalk.yellow('TALE OF THE TAPE')}`);
+                console.log(chalk.gray('╭──────────────┬──────────────┬──────────────┬──────────╮'));
+                console.log(chalk.gray('│ ') + chalk.white('STAT        ') + chalk.gray(' │ ') + chalk.white('YOU         ') + chalk.gray(' │ ') + chalk.white('TARGET      ') + chalk.gray(' │ ') + chalk.white('DIFF    ') + chalk.gray(' │'));
+                console.log(chalk.gray('├──────────────┼──────────────┼──────────────┼──────────┤'));
+                
+                console.log(makeRow('🍎 Newton XP', myXp.toLocaleString(), rXp.toLocaleString(), formatDiff(myXp, rXp)));
                 
                 if (hasExternalStats) {
-                    console.log(`\n  🥊 ${chalk.yellow('TALE OF THE TAPE:')}`);
-                    const pad = (n: number | string) => String(n).toLocaleString().padEnd(7);
-                    console.log(`  [ 🍎 ${chalk.white('Newton XP')}  ] You: ${chalk.cyan(pad(report.myStats.xp))} |  Target: ${chalk.magenta(report.targetStats.xp)}`);
-                    
-                    if (myExtraStats.leetcode > 0 || rivalExtraStats.leetcode > 0) {
-                        console.log(`  [ 💻 ${chalk.white('LeetCode')}   ] You: ${chalk.cyan(pad(myExtraStats.leetcode))} |  Target: ${chalk.magenta(rivalExtraStats.leetcode || '--')}`);
+                    if (myExtraStats.leetcodeSolved > 0 || rivalExtraStats.leetcodeSolved > 0) {
+                        const myL = `${myExtraStats.leetcodeSolved} (★${myExtraStats.leetcodeRating})`;
+                        const rL = `${rivalExtraStats.leetcodeSolved || '--'} (★${rivalExtraStats.leetcodeRating || '--'})`;
+                        console.log(makeRow('💻 LeetCode', myL, rL, formatDiff(myExtraStats.leetcodeSolved, rivalExtraStats.leetcodeSolved)));
                     }
-                    if (myExtraStats.github > 0 || rivalExtraStats.github > 0) {
-                        console.log(`  [ 🐙 ${chalk.white('GitHub')}     ] You: ${chalk.cyan(pad(myExtraStats.github))} |  Target: ${chalk.magenta(rivalExtraStats.github || '--')}`);
+                    if (myExtraStats.githubRepos > 0 || rivalExtraStats.githubRepos > 0) {
+                        const myG = `${myExtraStats.githubRepos} (⭐${myExtraStats.githubStars})`;
+                        const rG = `${rivalExtraStats.githubRepos || '--'} (⭐${rivalExtraStats.githubStars || '--'})`;
+                        console.log(makeRow('🐙 GitHub', myG, rG, formatDiff(myExtraStats.githubRepos, rivalExtraStats.githubRepos)));
                     }
-                    if (myExtraStats.codeforces > 0 || rivalExtraStats.codeforces > 0) {
-                        console.log(`  [ 🏆 ${chalk.white('Codeforces')} ] You: ${chalk.cyan(pad(myExtraStats.codeforces))} |  Target: ${chalk.magenta(rivalExtraStats.codeforces || '--')}`);
+                    if (myExtraStats.codeforcesRating > 0 || rivalExtraStats.codeforcesRating > 0) {
+                        console.log(makeRow('🏆 Codeforce', myExtraStats.codeforcesRating.toString(), (rivalExtraStats.codeforcesRating || '--').toString(), formatDiff(myExtraStats.codeforcesRating, rivalExtraStats.codeforcesRating)));
                     }
                 }
+                console.log(chalk.gray('╰──────────────┴──────────────┴──────────────┴──────────╯'));
 
-                console.log(`\n  📊 BATTLE SCALE (${chalk.cyan(myAdv + '%')} vs ${chalk.magenta(rAdv + '%')})`);
-                console.log(`  ${drawBattleScale(myXp, rXp)}`);
+                console.log(`\n📊 BATTLE TUG-OF-WAR (${myAdv}% vs ${rAdv}%)`);
+                console.log(drawTugOfWar(myXp, rXp));
                 
-                console.log(`\n  🔥 ${chalk.yellow('THE VERDICT:')}`);
+                console.log(`\n🔥 ${chalk.yellow('THE VERDICT:')}`);
                 if (report.grindReport.status === 'grinding') {
                     console.log(`  ${chalk.red.bold('⚠ LAGGING BEHIND!')} You are ${chalk.red(report.grindReport.gap.toLocaleString())} XP in the dust.`);
                     console.log(`  🚀 ${chalk.white('THE GRIND:')} CRUSH ${chalk.yellow.bold(report.grindReport.assignmentsNeeded)} Assignments to take the lead!`);
@@ -445,7 +544,15 @@ export const startCliMode = async () => {
                     console.log(`  ${chalk.green.bold('👑 TOTAL DOMINANCE!')} You're ${chalk.green(aheadBy.toLocaleString())} XP in the lead.`);
                     console.log(`  💀 ${chalk.white('THE STRATEGY:')} Defend your crown. Stay ~${Math.ceil(aheadBy/68)} Assignments ahead.`);
                 }
-                console.log(chalk.gray('  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n'));
+
+                try {
+                    const status = report.grindReport.status === 'grinding' ? 'losing' : 'winning';
+                    const prompt = `Generate a 1-sentence brutal, witty esports-style trash talk quote from NewtonClaw. User ${report.myStats.name} is ${status} against ${report.targetStats.name}. Be savage. 20 words max.`;
+                    const roast = await processUserMessage(user, prompt, 'terminal');
+                    console.log(chalk.italic.gray(`\n"${roast.trim()}"`));
+                } catch (e) { }
+
+                console.log(chalk.gray('=========================================================\n'));
             } catch (e: any) {
                 if (scoutSpinner.isSpinning) scoutSpinner.stop();
                 console.log(chalk.red(`\n[✖] Failed to calculate competition: ${e.message}`));

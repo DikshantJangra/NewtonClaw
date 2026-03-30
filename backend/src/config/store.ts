@@ -144,3 +144,11 @@ export const updateWatchlistXp = (username: string, newXp: number): IUser => {
 
   return updateLocalUser({ watchlist: updatedWatchlist });
 };
+export const removeRivalFromWatchlist = (username: string): IUser => {
+  const current = getLocalUser();
+  const watchlist = current.watchlist || [];
+  const normalizedKey = username.replace(/^@+/g, '').trim().toLowerCase();
+  
+  const updatedWatchlist = watchlist.filter(rival => rival.username.toLowerCase() !== normalizedKey);
+  return updateLocalUser({ watchlist: updatedWatchlist });
+};

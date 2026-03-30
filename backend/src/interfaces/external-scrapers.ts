@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-export async function fetchGithubStats(githubUrl: string): Promise<{ repos: number, followers: number }> {
+export async function fetchGithubStats(githubUrl: string): Promise<{ repos: number, stars: number }> {
     try {
         let username = '';
         if (githubUrl.includes('github.com/')) {
@@ -9,18 +9,29 @@ export async function fetchGithubStats(githubUrl: string): Promise<{ repos: numb
             username = githubUrl;
         }
 
-        const url = `https://api.github.com/users/${username}`;
-        const response = await axios.get(url, { headers: { 'User-Agent': 'NewtonClaw' } });
+        // Fetch user data for repos count
+        const userUrl = `https://api.github.com/users/${username}`;
+        const userRes = await axios.get(userUrl, { headers: { 'User-Agent': 'NewtonClaw' } });
+        const reposCount = userRes.data.public_repos || 0;
+
+        // Fetch repos to calculate total stars (capped at 100 for performance)
+        const reposUrl = `https://api.github.com/users/${username}/repos?per_page=100`;
+        const reposRes = await axios.get(reposUrl, { headers: { 'User-Agent': 'NewtonClaw' } });
+        let totalStars = 0;
+        if (Array.isArray(reposRes.data)) {
+            totalStars = reposRes.data.reduce((acc: number, repo: any) => acc + (repo.stargazers_count || 0), 0);
+        }
+
         return {
-            repos: response.data.public_repos || 0,
-            followers: response.data.followers || 0
+            repos: reposCount,
+            stars: totalStars
         };
     } catch (e: any) {
-        return { repos: 0, followers: 0 };
+        return { repos: 0, stars: 0 };
     }
 }
 
-export async function fetchLeetCodeStats(leetcodeUrl: string): Promise<{ solved: number }> {
+export async function fetchLeetCodeStats(leetcodeUrl: string): Promise<{ solved: number, rating: number }> {
     try {
         let username = '';
         if (leetcodeUrl.includes('leetcode.com/u/')) {
@@ -40,6 +51,9 @@ export async function fetchLeetCodeStats(leetcodeUrl: string): Promise<{ solved:
                     }
                 }
             }
+            userContestRanking(username: $username) {
+                rating
+            }
         }`;
 
         const response = await axios.post('https://leetcode.com/graphql', {
@@ -55,13 +69,14 @@ export async function fetchLeetCodeStats(leetcodeUrl: string): Promise<{ solved:
         const statsArray = response.data?.data?.matchedUser?.submitStats?.acSubmissionNum;
         let totalSolved = 0;
         if (Array.isArray(statsArray)) {
-            // usually [All, Easy, Medium, Hard]
             totalSolved = statsArray[0]?.count || 0;
         }
 
-        return { solved: totalSolved };
+        const rating = Math.floor(response.data?.data?.userContestRanking?.rating || 0);
+
+        return { solved: totalSolved, rating };
     } catch (e: any) {
-        return { solved: 0 };
+        return { solved: 0, rating: 0 };
     }
 }
 
@@ -96,3 +111,4 @@ export async function fetchCodeforcesStats(codeforcesUrl: string): Promise<{ rat
         return { rating: 0 };
     }
 }
+
