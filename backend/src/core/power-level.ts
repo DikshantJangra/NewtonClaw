@@ -6,8 +6,9 @@ export interface PowerLevelReport {
     name: string;
     newtonXp: number;
     githubRepos: number;
-    githubFollowers: number;
+    githubStars: number;
     leetcodeSolved: number;
+    leetcodeRating: number;
     powerScore: number;
 }
 
@@ -37,8 +38,8 @@ export async function calculatePowerLevel(username: string): Promise<PowerLevelR
     // 3. Concurrent scraping
     const scrapePromises = [];
     
-    let ghStats = { repos: 0, followers: 0 };
-    let lcStats = { solved: 0 };
+    let ghStats = { repos: 0, stars: 0 };
+    let lcStats = { solved: 0, rating: 0 };
 
     if (githubUrl) {
         scrapePromises.push(
@@ -55,16 +56,23 @@ export async function calculatePowerLevel(username: string): Promise<PowerLevelR
     await Promise.allSettled(scrapePromises);
 
     // 4. Power Level Formula
-    // Weights: NewtonXP = 0.1 per point | LeetCode Solved = 50 per point | Github Repos = 20 per point
-    const powerScore = Math.floor((newtonXp * 0.1) + (lcStats.solved * 50) + (ghStats.repos * 20));
+    // Weights: NewtonXP=0.1 | LeetCodeSolved=50 | GitHubRepos=20 | GitHubStars=100 | LCRating=1
+    const powerScore = Math.floor(
+        (newtonXp * 0.1) + 
+        (lcStats.solved * 50) + 
+        (ghStats.repos * 20) + 
+        (ghStats.stars * 100) +
+        (lcStats.rating)
+    );
 
     return {
         username,
         name: newtonData.name,
         newtonXp,
         githubRepos: ghStats.repos,
-        githubFollowers: ghStats.followers,
+        githubStars: ghStats.stars,
         leetcodeSolved: lcStats.solved,
+        leetcodeRating: lcStats.rating,
         powerScore
     };
 }
