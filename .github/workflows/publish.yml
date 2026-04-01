@@ -33,8 +33,19 @@ jobs:
         working-directory: ./backend
         run: npm run build
 
-      - name: Publish to NPM
+      - name: Check version and Publish
         working-directory: ./backend
-        run: npm publish --access public
+        id: publish
+        shell: bash
+        run: |
+          PACKAGE_NAME=$(node -p "require('./package.json').name")
+          PACKAGE_VERSION=$(node -p "require('./package.json').version")
+          
+          if npm view "$PACKAGE_NAME@$PACKAGE_VERSION" version > /dev/null 2>&1; then
+            echo "Version $PACKAGE_VERSION of $PACKAGE_NAME is already published. Skipping."
+          else
+            echo "Version $PACKAGE_VERSION not found on NPM. Publishing..."
+            npm publish --access public
+          fi
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
