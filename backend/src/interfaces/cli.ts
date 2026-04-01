@@ -1,5 +1,5 @@
 import { input, select } from '@inquirer/prompts';
-import autocomplete from 'inquirer-autocomplete-standalone';
+import autocomplete, { Separator } from 'inquirer-autocomplete-standalone';
 import chalk from 'chalk';
 import ora from 'ora';
 import figlet from "figlet";
@@ -22,20 +22,23 @@ import { calculatePowerLevel } from '../core/power-level.js';
 import { generateProfileReview } from '../core/ai-reviewer.js';
 import { fetchGithubStats, fetchLeetCodeStats, fetchCodeforcesStats, extractSocialLinks } from './external-scrapers.js';
 const SLASH_COMMANDS = [
-    { name: '/bot - Setup/configure Telegram Bot', value: '/bot' },
-    { name: '/cron - Manage proactive background jobs', value: '/cron' },
-    { name: '/run - Execute a direct MCP command', value: '/run' },
-    { name: '/engine - Change LLM provider/model', value: '/engine' },
-    { name: '/sync - Sync Newton Schedule to Google Calendar', value: '/sync' },
-    { name: '/watch [username] - Add or view your leaderboard hitlist', value: '/watch' },
-    { name: '/compete [username] - Compare XP and calculate the grind', value: '/compete' },
-    { name: '/power <username> - Calculate True Dev Power Level', value: '/power' },
-    { name: '/whois <username> - Complete developer dossier dump', value: '/whois' },
-    { name: '/roast <username> - Brutal AI resume roast', value: '/roast' },
-    { name: '/review <username> - Constructive AI profile review', value: '/review' },
-    { name: '/clear - Clear chat memory', value: '/clear' },
-    { name: '/logout - Wipe credentials and exit', value: '/logout' },
-    { name: '/exit - Close the session', value: '/exit' }
+    new Separator(chalk.yellow.bold('\n  ─── ⚔️ ARENA & INTEL ───────────────────────')),
+    { name: `${chalk.cyanBright('/intel')}   ${chalk.white('<user>')}   ${chalk.gray('- Analyze, roast, or review a dev')}`, value: '/intel', aliases: ['/i'], keywords: ['roast', 'review', 'analyze', 'whois', 'power', 'intel'] },
+    { name: `${chalk.cyanBright('/arena')}   ${chalk.white('<user>')}   ${chalk.gray('- Compare XP or add to hitlist')}`, value: '/arena', aliases: ['/a'], keywords: ['compare', 'hitlist', 'watch', 'compete', 'arena'] },
+
+    new Separator(chalk.blue.bold('\n  ─── 🔌 TOOLS & AUTOMATION ──────────────────')),
+    { name: `${chalk.whiteBright('/sync')}           ${chalk.gray('- Sync Newton to Google Calendar')}`, value: '/sync', aliases: ['/s'], keywords: ['sync', 'calendar', 'google'] },
+    { name: `${chalk.whiteBright('/run')}            ${chalk.gray('- Execute a direct MCP command')}`, value: '/run', aliases: ['/r'], keywords: ['run', 'execute', 'mcp'] },
+    { name: `${chalk.whiteBright('/cron')}           ${chalk.gray('- Manage proactive background jobs')}`, value: '/cron', aliases: ['/c'], keywords: ['cron', 'jobs', 'background'] },
+
+    new Separator(chalk.magenta.bold('\n  ─── ⚙️ SYSTEM & CONFIG ─────────────────────')),
+    { name: `${chalk.gray('/bot')}            ${chalk.gray('- Setup/configure Telegram Bot')}`, value: '/bot', aliases: ['/b'], keywords: ['bot', 'telegram'] },
+    { name: `${chalk.gray('/engine')}         ${chalk.gray('- Change LLM provider/model')}`, value: '/engine', aliases: ['/e'], keywords: ['engine', 'llm', 'model'] },
+    { name: `${chalk.gray('/clear')}          ${chalk.gray('- Clear chat memory')}`, value: '/clear', aliases: ['/cl'], keywords: ['clear', 'memory'] },
+
+    new Separator(chalk.red.bold('\n  ─── 🚪 SESSION ─────────────────────────────')),
+    { name: `${chalk.gray('/logout')}         ${chalk.gray('- Wipe credentials and exit')}`, value: '/logout', aliases: ['/lo'], keywords: ['logout', 'wipe'] },
+    { name: `${chalk.gray('/exit')}           ${chalk.gray('- Close the session')}`, value: '/exit', aliases: ['/ex', '/quit'], keywords: ['exit', 'quit', 'close'] }
 ];
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -133,70 +136,110 @@ export const startCliMode = async () => {
 
     console.log(chalk.gray(`\n⚡ Engine: ${chalk.cyanBright(user.llmProvider?.toUpperCase())} [${chalk.whiteBright(user.llmModelName)}]`));
     console.log(chalk.green.dim('============================================================='));
-    console.log(chalk.italic.gray('Type / to see available commands or "exit" to close.\n'));
+    console.log(chalk.italic.gray('Type / to see available commands, or a message to Newton.'));
+    console.log(chalk.italic.gray('Use up/down to navigate, Tab to auto-complete, and Enter to execute!\n'));
+
+    let currentPrompt = '';
 
     while (true) {
         const user = getLocalUser(); // Always fetch the latest state (Engine, Tokens, etc)
         const userInput = await autocomplete({
             message: chalk.greenBright('❯ You:'),
-            emptyText: chalk.gray('Type / for commands...'),
-            suggestOnly: false,
+            default: currentPrompt,
+            emptyText: chalk.gray('Type to chat, up or down arrow key to navigate commands!'),
+            suggestOnly: true,
             source: async (q) => {
-                const query = q || '';
-                if (!query.startsWith('/') && query.trim().length > 0) {
-                    return [{ name: `💬 Message: ${chalk.white(query)}`, value: query }];
+                const query = (q || '').trim();
+                const queryLower = query.toLowerCase();
+
+                if (query.length === 0) {
+                    return SLASH_COMMANDS;
                 }
-                const matches = SLASH_COMMANDS.filter(c => c.value.toLowerCase().startsWith(query.toLowerCase()));
-                if (matches.length > 0) return matches;
-                if (query.trim().length > 0) {
-                     return [{ name: `💬 Run Query: ${chalk.white(query)}`, value: query }];
+
+                // Filter commands using fuzzy logic, aliases, and keywords
+                const matches = SLASH_COMMANDS.filter(c => {
+                    if (Separator.isSeparator(c)) return false;
+                    const cmd = c as any;
+                    const isValueMatch = cmd.value.toLowerCase().includes(queryLower);
+                    const isAliasMatch = cmd.aliases?.some((a: string) => a.toLowerCase().startsWith(queryLower));
+                    const isKeywordMatch = cmd.keywords?.some((k: string) => k.toLowerCase().includes(queryLower.replace(/^\//, '')));
+                    return isValueMatch || isAliasMatch || isKeywordMatch;
+                });
+
+                const results: any[] = [];
+                
+                // If it doesn't start with / and has content, it always makes sense to offer it as a chat message
+                if (!query.startsWith('/')) {
+                    results.push({ name: `💬 Message: ${chalk.white(query)}`, value: query });
                 }
-                return [];
+
+                if (matches.length > 0) {
+                    results.push(...matches);
+                } else if (query.startsWith('/')) {
+                    results.push({ name: `💬 Run Query: ${chalk.white(query)}`, value: query });
+                }
+
+                return results.length > 0 ? results : [{ name: `💬 Run Query: ${chalk.white(query)}`, value: query }];
             }
         });
 
-        const userMessage = userInput.trim();
+        // Logic for "editable" commands:
+        // Use regex to strip ANSI codes before checking for brackets to avoid false positives with chalk codes
+        const baseCommand = SLASH_COMMANDS.find(c => !Separator.isSeparator(c) && (c as any).value === (userInput as string)) as any;
+        if (baseCommand) {
+            const strippedName = (baseCommand.name as string).replace(/\u001B\[[;?]*[0-9;]*[mGJK]/g, '');
+            if ((strippedName.includes('[') || strippedName.includes('<')) && (userInput as string).split(' ').length === 1) {
+                currentPrompt = baseCommand.value + ' ';
+                continue;
+            }
+        }
+        
+        currentPrompt = ''; // Clear for next iteration
+
+        const userMessage = (userInput as string).trim();
         if (!userMessage || userMessage === '/') continue;
 
-        if (userMessage.toLowerCase() === 'exit' || userMessage === '/exit') {
+        const cmdBase = userMessage.split(' ')[0].toLowerCase();
+
+        if (cmdBase === 'exit' || cmdBase === '/exit' || cmdBase === '/ex' || cmdBase === '/quit') {
             console.log(chalk.gray("\nNewtonClaw vanished... like your motivation.. 🍎\n"));
             process.exit(0);
         }
 
-        if (userMessage === '/logout') {
+        if (cmdBase === '/logout' || cmdBase === '/lo') {
             updateLocalUser({ isConfigured: false, accessToken: null, llmProvider: null });
             console.log(chalk.yellow('\n[✔] Configuration wiped! Run `npm run cli` again to setup.\n'));
             process.exit(0);
         }
 
-        if (userMessage === '/bot') {
+        if (cmdBase === '/bot' || cmdBase === '/b') {
             console.clear();
             await runTelegramOnboarding();
             console.log(chalk.green('\n[✔] Telegram Configuration finished. Return to chat...\n'));
             continue;
         }
 
-        if (userMessage === '/engine') {
+        if (cmdBase === '/engine' || cmdBase === '/e') {
             console.clear();
             await runEngineOnboarding();
             console.log(chalk.green('\n[✔] Engine updated. NewtonClaw is ready.\n'));
             continue;
         }
 
-        if (userMessage === '/cron') {
+        if (cmdBase === '/cron' || cmdBase === '/c') {
             console.clear();
             await runCronOnboarding();
             console.log(chalk.green('\n[✔] Cron settings updated.\n'));
             continue;
         }
 
-        if (userMessage === '/clear') {
+        if (cmdBase === '/clear' || cmdBase === '/cl') {
             console.clear();
             console.log(chalk.gray('\n[!] Neural slate wiped. NewtonClaw forgot everything (though it barely remembered anyway).\n'));
             continue;
         }
 
-        if (userMessage === '/sync') {
+        if (cmdBase === '/sync' || cmdBase === '/s') {
             console.log(chalk.cyan('\n[ CALENDAR SYNC SETUP ]\n'));
             
             let shouldSync = isGoogleAuthenticated();
@@ -285,7 +328,7 @@ export const startCliMode = async () => {
             continue;
         }
 
-        if (userMessage === '/run') {
+        if (cmdBase === '/run' || cmdBase === '/r') {
             console.log(chalk.gray('\n[ DIRECT MCP ACCESS ]\n'));
             const tools = await getAvailableToolsForLlm(user);
             const toolSelection = await autocomplete({
@@ -312,345 +355,254 @@ export const startCliMode = async () => {
             continue;
         }
 
-        if (userMessage.startsWith('/watch')) {
-            const handleAdd = async (username: string) => {
-                const spin = ora(chalk.cyan(`Verifying Newton profile for @${username}...`)).start();
-                try {
-                    const profile = await fetchRawProfile(username);
-                    const name = profile.first_name ? `${profile.first_name} ${profile.last_name || ''}`.trim() : username;
-                    addRivalToWatchlist(username, name);
-                    spin.succeed(chalk.green(`\n👀 [${name}] (@${username}) added to your hitlist. Sharp claws ready.\n`));
-                } catch(e) {
-                    spin.fail(chalk.red(`\n[✖] Target @${username} not found on Newton School.\n`));
-                }
-            };
-
+        // --- ⚔️ ARENA & INTEL CONSOLIDATED HANDLERS ───────────────────────
+        if (userMessage.startsWith('/intel') || userMessage.startsWith('/profile') || userMessage.startsWith('/i') || 
+            userMessage.startsWith('/whois') || userMessage.startsWith('/power') || userMessage.startsWith('/roast') || userMessage.startsWith('/review')) {
+            
             const parts = userMessage.split(' ');
-            if (parts.length > 1) {
-                const username = parts[1].replace(/^@+/g, '').trim();
-                await handleAdd(username);
-                continue;
-            }
+            let targetUsername = parts.length > 1 ? parts[1].replace('@', '').trim() : await input({ message: 'Enter Newton Username to analyze:' });
+            if (!targetUsername) continue;
 
-            while (true) {
-                // Interactive Menu
-                const action = await select({
-                    message: '🎯 HITLIST MANAGEMENT',
+            let action: string | undefined;
+            if (userMessage.startsWith('/whois')) action = 'whois';
+            else if (userMessage.startsWith('/power')) action = 'power';
+            else if (userMessage.startsWith('/roast')) action = 'roast';
+            else if (userMessage.startsWith('/review')) action = 'review';
+            else {
+                action = await select({
+                    message: `What do you want to do with @${targetUsername}?`,
                     choices: [
-                        { name: '👀 View Watchlist', value: 'view' },
-                        { name: '➕ Add New Rival', value: 'add' },
-                        { name: '➖ Remove Rival', value: 'remove' },
-                        { name: '🔙 Back', value: 'back' }
+                        { name: '🕵️  Whois (Complete Dossier Dump)', value: 'whois' },
+                        { name: '⚡  Power Level (Dev Strength Score)', value: 'power' },
+                        { name: '🔥  Profile Roast (Brutal Logic)', value: 'roast' },
+                        { name: '📝  Profile Review (Constructive Feed)', value: 'review' },
+                        { name: '🔙  Back', value: 'back' }
                     ]
                 });
+            }
 
-                if (action === 'back') break;
+            if (action === 'back') continue;
 
-                if (action === 'add') {
-                    const username = await input({ message: 'Enter Newton Username to watch:' });
-                    if (username) await handleAdd(username);
-                } else if (action === 'remove') {
-                    const rivals = getRivals();
-                    if (rivals.length === 0) {
-                        console.log(chalk.yellow('\nHitlist is already empty.\n'));
-                        continue;
-                    }
-                    const toRemove = await select({
-                        message: 'Select rival to remove:',
-                        choices: [
-                            ...rivals.map(r => ({ name: `${r.name} (@${r.username})`, value: r.username })),
-                            { name: '🔙 Back', value: '_back_' }
-                        ]
-                    });
-                    if (toRemove !== '_back_') {
-                        removeRivalFromWatchlist(toRemove);
-                        console.log(chalk.red(`\n🗑️  Removed @${toRemove} from hitlist.\n`));
-                    }
-                } else if (action === 'view') {
-                    const rivals = getRivals();
-                    if (rivals.length === 0) {
-                        console.log(chalk.yellow('\n  Hitlist is empty! Use `/watch <username>` to scope out rivals.\n'));
-                        continue;
-                    }
-                    const spinner = ora(chalk.cyan('Scanning hitlist profiles...')).start();
-                    try {
-                        const profilePromises = rivals.map(async (r, i) => {
-                            try {
-                                const raw = await fetchRawProfile(r.username);
-                                const links = extractSocialLinks(raw.social_profiles || []);
-                                let indicators = '';
-                                if (links.github) indicators += ' [🐙]';
-                                if (links.leetcode) indicators += ' [💻]';
-                                if (links.codeforces) indicators += ' [🏆]';
-                                return `  ${i + 1}. ${chalk.white.bold(r.name || r.username)} (${(r.lastKnownXp || 0).toLocaleString()} XP)${chalk.cyan(indicators)}`;
-                            } catch (e: any) {
-                                return `  ${i + 1}. ${chalk.white.bold(r.name || r.username)} (${(r.lastKnownXp || 0).toLocaleString()} XP)`;
-                            }
-                        });
-                        const lines = await Promise.all(profilePromises);
-                        spinner.stop();
-                        console.log(chalk.yellow.bold('\n      👀   RIVAL HITLIST   👀'));
-                        console.log(chalk.gray('  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━'));
-                        lines.forEach(line => console.log(line));
-                        console.log(chalk.gray('  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n'));
-                    } catch(e: any) {
-                        spinner.fail('Failed to load hitlist data.');
-                    }
-                }
+            if (action === 'whois') {
+                const spin = ora(chalk.cyan('Extracting developer dossier...')).start();
+                try {
+                    const raw = await fetchRawProfile(targetUsername);
+                    const links = extractSocialLinks(raw.social_profiles || []);
+                    spin.stop();
+                    console.log('\n' + chalk.yellow.bold('      🕵️   DEVELOPER DOSSIER   🕵️'));
+                    console.log(chalk.gray('  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━'));
+                    console.log(`  👤 ${chalk.white.bold((raw.first_name || '') + ' ' + (raw.last_name || ''))} (@${raw.username})`);
+                    if (raw.profile?.bio) console.log(`  📝 ${chalk.italic(raw.profile.bio)}`);
+                    const college = raw.educations?.length > 0 ? `${raw.educations[0].school} (${raw.educations[0].end_year})` : 'Unknown';
+                    console.log(`  🎓 ${chalk.cyan(college)}`);
+                    const skills = (raw.self_skills || []).map((s: any) => s.topic?.title).filter(Boolean).slice(0, 5).join(', ');
+                    if (skills) console.log(`  🛠️ ${chalk.green(skills)}`);
+                    console.log(chalk.gray('  -------------------------------------'));
+                    if (links.github) console.log(`  🐙 GitHub:     ${chalk.blueBright(links.github)}`);
+                    if (links.leetcode) console.log(`  💻 LeetCode:   ${chalk.blueBright(links.leetcode)}`);
+                    if (links.codeforces) console.log(`  🏆 Codeforces: ${chalk.blueBright(links.codeforces)}`);
+                    const otherProfiles = (raw.social_profiles || []).filter((s:any) => s.url && !s.url.includes('github') && !s.url.includes('leetcode') && !s.url.includes('codeforces'));
+                    for (const p of otherProfiles) console.log(`  🔗 ${chalk.blueBright(p.url)}`);
+                    console.log(chalk.gray('  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n'));
+                } catch (e: any) { spin.fail(chalk.red(`Failed: User not found or profile is private.\n`)); }
+            } else if (action === 'power') {
+                const spin = ora(chalk.cyan('Calculating Dev Power Level...')).start();
+                try {
+                    const power = await calculatePowerLevel(targetUsername);
+                    spin.stop();
+                    console.log('\n' + chalk.yellow.bold('      ⚡   DEV POWER LEVEL   ⚡'));
+                    console.log(chalk.gray('  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━'));
+                    console.log(`  👤 ${chalk.white.bold(power.name)} (@${power.username})`);
+                    console.log(`  🍎 Newton XP:       ${chalk.cyan(power.newtonXp.toLocaleString())}`);
+                    console.log(`  💻 LeetCode Solved: ${chalk.green(power.leetcodeSolved.toLocaleString())}`);
+                    console.log(`  🐙 GitHub Repos:    ${chalk.magenta(power.githubRepos.toLocaleString())}`);
+                    console.log(chalk.gray('  -------------------------------------'));
+                    console.log(`  💥 POWER SCORE:     ${chalk.yellow.bold(power.powerScore.toLocaleString())}`);
+                    console.log(chalk.gray('  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n'));
+                } catch (e: any) { spin.fail(chalk.red(`Failed: ${e.message}\n`)); }
+            } else if (action === 'roast' || action === 'review') {
+                const spin = ora(chalk.cyan(action === 'roast' ? 'Heating up the newton...' : 'Newton is reviewing profile...')).start();
+                try {
+                    const response = await generateProfileReview(targetUsername, action);
+                    spin.stop();
+                    console.log('\n' + chalk.yellow.bold(`      🔥   PROFILE ${action.toUpperCase()}   🔥`));
+                    console.log(chalk.gray('  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n'));
+                    let formatted = response.replace(/\*\*(.*?)\*\*/gs, (_, content) => chalk.whiteBright.bold(content))
+                        .replace(/### (.*?)$/gm, (_, content) => chalk.cyanBright.bold(content))
+                        .replace(/## (.*?)$/gm, (_, content) => chalk.cyanBright.bold(content))
+                        .replace(/# (.*?)$/gm, (_, content) => chalk.yellow.bold(content))
+                        .replace(/`(.*?)`/gs, (_, content) => chalk.bgGray.white(` ${content} `))
+                        .replace(/^\- (.*?)$/gm, (_, content) => `  ${chalk.red('○')} ${content}`);
+                    console.log(formatted);
+                    console.log(chalk.gray('\n  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n'));
+                } catch (e: any) { spin.fail(chalk.red(`Failed: ${e.message}\n`)); }
             }
             continue;
         }
 
-        if (userMessage.startsWith('/compete')) {
+        if (userMessage.startsWith('/arena') || userMessage.startsWith('/a') || userMessage.startsWith('/watch') || userMessage.startsWith('/compete')) {
             const parts = userMessage.split(' ');
-            let targetUsername = parts.length > 1 ? parts[1] : undefined;
-            if (targetUsername) targetUsername = targetUsername.replace('@', '').trim();
+            let targetUsername = parts.length > 1 ? parts[1].replace('@', '').trim() : undefined;
             
-            const scoutSpinner = ora(chalk.cyan('Scouting rival stats...')).start();
-            try {
-                let selectedCourseHash: string | undefined;
-                let targetXp: number | undefined;
-                let targetName: string | undefined;
-                let targetRank: number | string | undefined;
-                let targetCourseTitle: string | undefined;
+            let action: string | undefined;
+            if (userMessage.startsWith('/watch')) action = 'watch';
+            else if (userMessage.startsWith('/compete')) action = 'compete';
+            else {
+                action = await select({
+                    message: '🎯 ARENA GATEWAY',
+                    choices: [
+                        { name: '⚔️  Compete (Battle Report)', value: 'compete' },
+                        { name: '👀 View Rival Hitlist', value: 'view' },
+                        { name: '➕ Add Rival to Watchlist', value: 'watch' },
+                        { name: '🔙 Back', value: 'back' }
+                    ]
+                });
+            }
 
-                if (targetUsername) {
-                    const data = await fetchRivalApi(targetUsername);
+            if (action === 'back') continue;
+
+            if (action === 'watch') {
+                const target = targetUsername || await input({ message: 'Enter Newton Username to watch:' });
+                if (!target) continue;
+                const spin = ora(chalk.cyan(`Verifying Newton profile for @${target}...`)).start();
+                try {
+                    const profile = await fetchRawProfile(target);
+                    const name = profile.first_name ? `${profile.first_name} ${profile.last_name || ''}`.trim() : target;
+                    addRivalToWatchlist(target, name);
+                    spin.succeed(chalk.green(`\n👀 [${name}] (@${target}) added to your hitlist. Sharp claws ready.\n`));
+                } catch(e) { spin.fail(chalk.red(`\n[✖] Target @${target} not found.\n`)); }
+            } else if (action === 'view') {
+                const rivals = getRivals();
+                if (rivals.length === 0) {
+                    console.log(chalk.yellow('\n  Hitlist is empty! Use `/watch` or `/arena` to scope out rivals.\n'));
+                    continue;
+                }
+                const spinner = ora(chalk.cyan('Scanning hitlist profiles...')).start();
+                try {
+                    const profilePromises = rivals.map(async (r, i) => {
+                        try {
+                            const raw = await fetchRawProfile(r.username);
+                            const links = extractSocialLinks(raw.social_profiles || []);
+                            let indicators = '';
+                            if (links.github) indicators += ' [🐙]';
+                            if (links.leetcode) indicators += ' [💻]';
+                            if (links.codeforces) indicators += ' [🏆]';
+                            return `  ${i + 1}. ${chalk.white.bold(r.name || r.username)} (${(r.lastKnownXp || 0).toLocaleString()} XP)${chalk.cyan(indicators)}`;
+                        } catch (e: any) { return `  ${i + 1}. ${chalk.white.bold(r.name || r.username)} (${(r.lastKnownXp || 0).toLocaleString()} XP)`; }
+                    });
+                    const lines = await Promise.all(profilePromises);
+                    spinner.stop();
+                    console.log(chalk.yellow.bold('\n      👀   RIVAL HITLIST   👀'));
+                    console.log(chalk.gray('  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━'));
+                    lines.forEach(line => console.log(line));
+                    console.log(chalk.gray('  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n'));
+                } catch(e: any) { spinner.fail('Failed to load hitlist data.'); }
+            } else if (action === 'compete') {
+                const target = targetUsername || await input({ message: 'Enter Newton Username to compete with:' });
+                if (!target) continue;
+                const scoutSpinner = ora(chalk.cyan('Scouting rival stats...')).start();
+                try {
+                    let selectedCourseHash: string | undefined;
+                    let targetXp: number | undefined;
+                    let targetName: string | undefined;
+                    let targetRank: number | string | undefined;
+                    let targetCourseTitle: string | undefined;
+
+                    const data = await fetchRivalApi(target);
                     scoutSpinner.stop();
                     if (!data || data.courses.length === 0) {
                         console.log(chalk.red(`\n[✖] This user has no active course data to compare.\n`));
                         continue;
                     }
                     targetName = data.name;
-
                     if (data.courses.length === 1) {
-                        selectedCourseHash = data.courses[0].hash;
-                        targetXp = data.courses[0].xp;
-                        targetRank = data.courses[0].rank;
-                        targetCourseTitle = data.courses[0].title;
+                        selectedCourseHash = data.courses[0].hash; targetXp = data.courses[0].xp; targetRank = data.courses[0].rank; targetCourseTitle = data.courses[0].title;
                     } else {
                         console.log(chalk.cyan(`\nFound ${data.courses.length} battlefields for ${targetName}:`));
                         const choice = await select({
                             message: 'Select course to compare:',
-                            choices: data.courses.map((c: any) => ({
-                                name: `${c.title} (${c.xp.toLocaleString()} XP, Rank #${c.rank})`,
-                                value: c
-                            }))
+                            choices: data.courses.map((c: any) => ({ name: `${c.title} (${c.xp.toLocaleString()} XP, Rank #${c.rank})`, value: c }))
                         }) as any;
-                        selectedCourseHash = choice.hash;
-                        targetXp = choice.xp;
-                        targetRank = choice.rank;
-                        targetCourseTitle = choice.title;
-                    }
-                } else scoutSpinner.stop();
-
-                const report = await generateCompeteReport(targetUsername, selectedCourseHash, targetXp, targetName, targetRank, targetCourseTitle);
-
-                let myExtraStats = { leetcodeSolved: 0, leetcodeRating: 0, githubRepos: 0, githubStars: 0, codeforcesRating: 0 };
-                let rivalExtraStats = { leetcodeSolved: 0, leetcodeRating: 0, githubRepos: 0, githubStars: 0, codeforcesRating: 0 };
-                let hasExternalStats = false;
-                
-                try {
-                    // Check if local user's username is missing, fetch if needed
-                    let myUsername = getLocalUser().newtonUsername;
-                    if (!myUsername) {
-                        try {
-                            const me: any = await executeMcpTool(getLocalUser(), 'get_me', {});
-                            if (me?.username) {
-                                myUsername = me.username;
-                                updateLocalUser({ newtonUsername: myUsername });
-                            }
-                        } catch (e) { /* silent fail */ }
+                        selectedCourseHash = choice.hash; targetXp = choice.xp; targetRank = choice.rank; targetCourseTitle = choice.title;
                     }
 
-                    const promises: any[] = [fetchRawProfile(myUsername || '')];
-                    if (targetUsername) promises.push(fetchRawProfile(targetUsername));
+                    const report = await generateCompeteReport(target, selectedCourseHash, targetXp, targetName, targetRank, targetCourseTitle);
+                    let myExtraStats = { leetcodeSolved: 0, leetcodeRating: 0, githubRepos: 0, githubStars: 0, codeforcesRating: 0 };
+                    let rivalExtraStats = { leetcodeSolved: 0, leetcodeRating: 0, githubRepos: 0, githubStars: 0, codeforcesRating: 0 };
+                    let hasExternalStats = false;
                     
-                    const responses = await Promise.allSettled(promises);
-                    const myRaw = responses[0].status === 'fulfilled' ? responses[0].value : null;
-                    const rivalRaw = responses[1]?.status === 'fulfilled' ? responses[1].value : null;
-                    
-                    const scrapers = [];
-                    if (myRaw) {
-                        const links = extractSocialLinks(myRaw.social_profiles || []);
-                        if (links.leetcode) scrapers.push(fetchLeetCodeStats(links.leetcode).then(d => { myExtraStats.leetcodeSolved = d.solved; myExtraStats.leetcodeRating = d.rating; }).catch(()=>{}));
-                        if (links.github) scrapers.push(fetchGithubStats(links.github).then(d => { myExtraStats.githubRepos = d.repos; myExtraStats.githubStars = d.stars; }).catch(()=>{}));
-                        if (links.codeforces) scrapers.push(fetchCodeforcesStats(links.codeforces).then(d => myExtraStats.codeforcesRating = d.rating).catch(()=>{}));
+                    try {
+                        let myUsername = getLocalUser().newtonUsername;
+                        if (!myUsername) {
+                            try {
+                                const me: any = await executeMcpTool(getLocalUser(), 'get_me', {});
+                                if (me?.username) { myUsername = me.username; updateLocalUser({ newtonUsername: myUsername }); }
+                            } catch (e) { }
+                        }
+                        const promises: any[] = [fetchRawProfile(myUsername || '')];
+                        if (target) promises.push(fetchRawProfile(target));
+                        const responses = await Promise.allSettled(promises);
+                        const myRaw = responses[0].status === 'fulfilled' ? responses[0].value : null;
+                        const rivalRaw = responses[1]?.status === 'fulfilled' ? responses[1].value : null;
+                        
+                        const scrapers = [];
+                        if (myRaw) {
+                            const links = extractSocialLinks(myRaw.social_profiles || []);
+                            if (links.leetcode) scrapers.push(fetchLeetCodeStats(links.leetcode).then(d => { myExtraStats.leetcodeSolved = d.solved; myExtraStats.leetcodeRating = d.rating; }).catch(()=>{}));
+                            if (links.github) scrapers.push(fetchGithubStats(links.github).then(d => { myExtraStats.githubRepos = d.repos; myExtraStats.githubStars = d.stars; }).catch(()=>{}));
+                            if (links.codeforces) scrapers.push(fetchCodeforcesStats(links.codeforces).then(d => myExtraStats.codeforcesRating = d.rating).catch(()=>{}));
+                        }
+                        if (rivalRaw) {
+                            const links = extractSocialLinks(rivalRaw.social_profiles || []);
+                            if (links.leetcode) scrapers.push(fetchLeetCodeStats(links.leetcode).then(d => { rivalExtraStats.leetcodeSolved = d.solved; rivalExtraStats.leetcodeRating = d.rating; }).catch(()=>{}));
+                            if (links.github) scrapers.push(fetchGithubStats(links.github).then(d => { rivalExtraStats.githubRepos = d.repos; rivalExtraStats.githubStars = d.stars; }).catch(()=>{}));
+                            if (links.codeforces) scrapers.push(fetchCodeforcesStats(links.codeforces).then(d => rivalExtraStats.codeforcesRating = d.rating).catch(()=>{}));
+                        }
+                        if (scrapers.length > 0) { await Promise.allSettled(scrapers); hasExternalStats = true; }
+                    } catch(e) { }
+
+                    const myXp = report.myStats.xp; const rXp = report.targetStats.xp; const totalXp = (myXp + rXp) || 1;
+                    const myAdv = ((myXp / totalXp) * 100).toFixed(0); const rAdv = ((rXp / totalXp) * 100).toFixed(0);
+
+                    console.log('\n' + chalk.gray('========================================================='));
+                    console.log(chalk.yellow.bold('                 ⚔️  THE BATTLE ARENA ⚔️'));
+                    console.log(chalk.gray('========================================================='));
+                    const sameCourse = report.myStats.courseTitle === report.targetStats.courseTitle;
+                    console.log(`🚩 BATTLEFIELD: ${chalk.white.bold(sameCourse ? report.myStats.courseTitle : 'Cross-Branch Arena')}`);
+                    console.log(`\n${chalk.cyan.bold('[ YOU ]')} ${report.myStats.name.padEnd(20)} ${chalk.magenta.bold('[ TGT ]')} ${report.targetStats.name}`);
+                    const myRankPrefix = report.myStats.rank !== 'N/A' ? '👑' : '○'; const rRankPrefix = report.targetStats.rank !== 'N/A' ? '💀' : '○';
+                    console.log(`${myRankPrefix} ${chalk.cyan(report.myStats.xp.toLocaleString() + ' XP').padEnd(26)} ${rRankPrefix} ${chalk.magenta(report.targetStats.xp.toLocaleString() + ' XP')}`);
+                    console.log(chalk.gray('---------------------------------------------------------'));
+                    console.log(`\n🥊 ${chalk.yellow('TALE OF THE TAPE')}`);
+                    console.log(chalk.gray('╭──────────────┬──────────────┬──────────────┬──────────╮'));
+                    console.log(chalk.gray('│ ') + chalk.white('STAT        ') + chalk.gray(' │ ') + chalk.white('YOU         ') + chalk.gray(' │ ') + chalk.white('TARGET      ') + chalk.gray(' │ ') + chalk.white('DIFF    ') + chalk.gray(' │'));
+                    console.log(chalk.gray('├──────────────┼──────────────┼──────────────┼──────────┤'));
+                    console.log(makeRow('🍎 Newton XP', myXp.toLocaleString(), rXp.toLocaleString(), formatDiff(myXp, rXp)));
+                    if (hasExternalStats) {
+                        if (myExtraStats.leetcodeSolved > 0 || rivalExtraStats.leetcodeSolved > 0) console.log(makeRow('💻 LeetCode', `${myExtraStats.leetcodeSolved} (★${myExtraStats.leetcodeRating})`, `${rivalExtraStats.leetcodeSolved || '--'} (★${rivalExtraStats.leetcodeRating || '--'})`, formatDiff(myExtraStats.leetcodeSolved, rivalExtraStats.leetcodeSolved)));
+                        if (myExtraStats.githubRepos > 0 || rivalExtraStats.githubRepos > 0) console.log(makeRow('🐙 GitHub', `${myExtraStats.githubRepos} (⭐${myExtraStats.githubStars})`, `${rivalExtraStats.githubRepos || '--'} (⭐${rivalExtraStats.githubStars || '--'})`, formatDiff(myExtraStats.githubRepos, rivalExtraStats.githubRepos)));
+                        if (myExtraStats.codeforcesRating > 0 || rivalExtraStats.codeforcesRating > 0) console.log(makeRow('🏆 Codeforce', myExtraStats.codeforcesRating.toString(), (rivalExtraStats.codeforcesRating || '--').toString(), formatDiff(myExtraStats.codeforcesRating, rivalExtraStats.codeforcesRating)));
                     }
-                    if (rivalRaw) {
-                        const links = extractSocialLinks(rivalRaw.social_profiles || []);
-                        if (links.leetcode) scrapers.push(fetchLeetCodeStats(links.leetcode).then(d => { rivalExtraStats.leetcodeSolved = d.solved; rivalExtraStats.leetcodeRating = d.rating; }).catch(()=>{}));
-                        if (links.github) scrapers.push(fetchGithubStats(links.github).then(d => { rivalExtraStats.githubRepos = d.repos; rivalExtraStats.githubStars = d.stars; }).catch(()=>{}));
-                        if (links.codeforces) scrapers.push(fetchCodeforcesStats(links.codeforces).then(d => rivalExtraStats.codeforcesRating = d.rating).catch(()=>{}));
+                    console.log(chalk.gray('╰──────────────┴──────────────┴──────────────┴──────────╯'));
+                    console.log(`\n📊 BATTLE TUG-OF-WAR (${myAdv}% vs ${rAdv}%)`);
+                    console.log(drawTugOfWar(myXp, rXp));
+                    console.log(`\n🔥 ${chalk.yellow('THE VERDICT:')}`);
+                    if (report.grindReport.status === 'grinding') {
+                        console.log(`  ${chalk.red.bold('⚠ LAGGING BEHIND!')} You are ${chalk.red(report.grindReport.gap.toLocaleString())} XP in the dust.`);
+                        console.log(`  🚀 ${chalk.white('THE GRIND:')} CRUSH ${chalk.yellow.bold(report.grindReport.assignmentsNeeded)} Assignments to take the lead!`);
+                    } else {
+                        const aheadBy = Math.abs(report.grindReport.gap);
+                        console.log(`  ${chalk.green.bold('👑 TOTAL DOMINANCE!')} You're ${chalk.green(aheadBy.toLocaleString())} XP in the lead.`);
+                        console.log(`  💀 ${chalk.white('THE STRATEGY:')} Defend your crown. Stay ~${Math.ceil(aheadBy/68)} Assignments ahead.`);
                     }
-                    if (scrapers.length > 0) {
-                        await Promise.allSettled(scrapers);
-                        hasExternalStats = true;
-                    }
-                } catch(e) { }
-
-                const myXp = report.myStats.xp;
-                const rXp = report.targetStats.xp;
-                const totalXp = (myXp + rXp) || 1;
-                const myAdv = ((myXp / totalXp) * 100).toFixed(0);
-                const rAdv = ((rXp / totalXp) * 100).toFixed(0);
-
-                console.log('\n' + chalk.gray('========================================================='));
-                console.log(chalk.yellow.bold('                 ⚔️  THE BATTLE ARENA ⚔️'));
-                console.log(chalk.gray('========================================================='));
-                
-                const sameCourse = report.myStats.courseTitle === report.targetStats.courseTitle;
-                console.log(`🚩 BATTLEFIELD: ${chalk.white.bold(sameCourse ? report.myStats.courseTitle : 'Cross-Branch Arena')}`);
-
-                console.log(`\n${chalk.cyan.bold('[ YOU ]')} ${report.myStats.name.padEnd(20)} ${chalk.magenta.bold('[ TGT ]')} ${report.targetStats.name}`);
-                const myRankPrefix = report.myStats.rank !== 'N/A' ? '👑' : '○';
-                const rRankPrefix = report.targetStats.rank !== 'N/A' ? '💀' : '○';
-                console.log(`${myRankPrefix} ${chalk.cyan(report.myStats.xp.toLocaleString() + ' XP').padEnd(26)} ${rRankPrefix} ${chalk.magenta(report.targetStats.xp.toLocaleString() + ' XP')}`);
-                console.log(chalk.gray('---------------------------------------------------------'));
-
-                console.log(`\n🥊 ${chalk.yellow('TALE OF THE TAPE')}`);
-                console.log(chalk.gray('╭──────────────┬──────────────┬──────────────┬──────────╮'));
-                console.log(chalk.gray('│ ') + chalk.white('STAT        ') + chalk.gray(' │ ') + chalk.white('YOU         ') + chalk.gray(' │ ') + chalk.white('TARGET      ') + chalk.gray(' │ ') + chalk.white('DIFF    ') + chalk.gray(' │'));
-                console.log(chalk.gray('├──────────────┼──────────────┼──────────────┼──────────┤'));
-                
-                console.log(makeRow('🍎 Newton XP', myXp.toLocaleString(), rXp.toLocaleString(), formatDiff(myXp, rXp)));
-                
-                if (hasExternalStats) {
-                    if (myExtraStats.leetcodeSolved > 0 || rivalExtraStats.leetcodeSolved > 0) {
-                        const myL = `${myExtraStats.leetcodeSolved} (★${myExtraStats.leetcodeRating})`;
-                        const rL = `${rivalExtraStats.leetcodeSolved || '--'} (★${rivalExtraStats.leetcodeRating || '--'})`;
-                        console.log(makeRow('💻 LeetCode', myL, rL, formatDiff(myExtraStats.leetcodeSolved, rivalExtraStats.leetcodeSolved)));
-                    }
-                    if (myExtraStats.githubRepos > 0 || rivalExtraStats.githubRepos > 0) {
-                        const myG = `${myExtraStats.githubRepos} (⭐${myExtraStats.githubStars})`;
-                        const rG = `${rivalExtraStats.githubRepos || '--'} (⭐${rivalExtraStats.githubStars || '--'})`;
-                        console.log(makeRow('🐙 GitHub', myG, rG, formatDiff(myExtraStats.githubRepos, rivalExtraStats.githubRepos)));
-                    }
-                    if (myExtraStats.codeforcesRating > 0 || rivalExtraStats.codeforcesRating > 0) {
-                        console.log(makeRow('🏆 Codeforce', myExtraStats.codeforcesRating.toString(), (rivalExtraStats.codeforcesRating || '--').toString(), formatDiff(myExtraStats.codeforcesRating, rivalExtraStats.codeforcesRating)));
-                    }
-                }
-                console.log(chalk.gray('╰──────────────┴──────────────┴──────────────┴──────────╯'));
-
-                console.log(`\n📊 BATTLE TUG-OF-WAR (${myAdv}% vs ${rAdv}%)`);
-                console.log(drawTugOfWar(myXp, rXp));
-                
-                console.log(`\n🔥 ${chalk.yellow('THE VERDICT:')}`);
-                if (report.grindReport.status === 'grinding') {
-                    console.log(`  ${chalk.red.bold('⚠ LAGGING BEHIND!')} You are ${chalk.red(report.grindReport.gap.toLocaleString())} XP in the dust.`);
-                    console.log(`  🚀 ${chalk.white('THE GRIND:')} CRUSH ${chalk.yellow.bold(report.grindReport.assignmentsNeeded)} Assignments to take the lead!`);
-                } else {
-                    const aheadBy = Math.abs(report.grindReport.gap);
-                    console.log(`  ${chalk.green.bold('👑 TOTAL DOMINANCE!')} You're ${chalk.green(aheadBy.toLocaleString())} XP in the lead.`);
-                    console.log(`  💀 ${chalk.white('THE STRATEGY:')} Defend your crown. Stay ~${Math.ceil(aheadBy/68)} Assignments ahead.`);
-                }
-
-                try {
-                    const status = report.grindReport.status === 'grinding' ? 'losing' : 'winning';
-                    const prompt = `Generate a 1-sentence brutal, witty esports-style trash talk quote from NewtonClaw. User ${report.myStats.name} is ${status} against ${report.targetStats.name}. Be savage. 20 words max.`;
-                    const roast = await processUserMessage(user, prompt, 'terminal');
-                    console.log(chalk.italic.gray(`\n"${roast.trim()}"`));
-                } catch (e) { }
-
-                console.log(chalk.gray('=========================================================\n'));
-            } catch (e: any) {
-                if (scoutSpinner.isSpinning) scoutSpinner.stop();
-                console.log(chalk.red(`\n[✖] Failed to calculate competition: ${e.message}`));
-            }
-            continue;
-        }
-
-        if (userMessage.startsWith('/whois')) {
-            const parts = userMessage.split(' ');
-            if (parts.length < 2) {
-                console.log(chalk.red('\n[✖] Usage: /whois <username>\n'));
-                continue;
-            }
-            const targetUsername = parts[1].replace('@', '').trim();
-            const spin = ora(chalk.cyan('Extracting developer dossier...')).start();
-            try {
-                const raw = await fetchRawProfile(targetUsername);
-                const links = extractSocialLinks(raw.social_profiles || []);
-                spin.stop();
-                console.log('\n' + chalk.yellow.bold('      🕵️   DEVELOPER DOSSIER   🕵️'));
-                console.log(chalk.gray('  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━'));
-                console.log(`  👤 ${chalk.white.bold((raw.first_name || '') + ' ' + (raw.last_name || ''))} (@${raw.username})`);
-                if (raw.profile?.bio) console.log(`  📝 ${chalk.italic(raw.profile.bio)}`);
-                
-                const college = raw.educations?.length > 0 ? `${raw.educations[0].school} (${raw.educations[0].end_year})` : 'Unknown';
-                console.log(`  🎓 ${chalk.cyan(college)}`);
-                
-                const skills = (raw.self_skills || []).map((s: any) => s.topic?.title).filter(Boolean).slice(0, 5).join(', ');
-                if (skills) console.log(`  🛠️ ${chalk.green(skills)}`);
-                
-                console.log(chalk.gray('  -------------------------------------'));
-                if (links.github) console.log(`  🐙 GitHub:     ${chalk.blueBright(links.github)}`);
-                if (links.leetcode) console.log(`  💻 LeetCode:   ${chalk.blueBright(links.leetcode)}`);
-                if (links.codeforces) console.log(`  🏆 Codeforces: ${chalk.blueBright(links.codeforces)}`);
-                
-                const otherProfiles = (raw.social_profiles || []).filter((s:any) => s.url && !s.url.includes('github') && !s.url.includes('leetcode') && !s.url.includes('codeforces'));
-                for (const p of otherProfiles) {
-                     console.log(`  🔗 ${chalk.blueBright(p.url)}`);
-                }
-                console.log(chalk.gray('  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n'));
-            } catch (e: any) {
-                spin.fail(chalk.red(`Failed: User not found or profile is private.\n`));
-            }
-            continue;
-        }
-
-        if (userMessage.startsWith('/power')) {
-            const parts = userMessage.split(' ');
-            if (parts.length < 2) {
-                console.log(chalk.red('\n[✖] Usage: /power <username>\n'));
-                continue;
-            }
-            const targetUsername = parts[1].replace('@', '').trim();
-            const spin = ora(chalk.cyan('Calculating Dev Power Level...')).start();
-            try {
-                const power = await calculatePowerLevel(targetUsername);
-                spin.stop();
-                console.log('\n' + chalk.yellow.bold('      ⚡   DEV POWER LEVEL   ⚡'));
-                console.log(chalk.gray('  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━'));
-                console.log(`  👤 ${chalk.white.bold(power.name)} (@${power.username})`);
-                console.log(`  🍎 Newton XP:       ${chalk.cyan(power.newtonXp.toLocaleString())}`);
-                console.log(`  💻 LeetCode Solved: ${chalk.green(power.leetcodeSolved.toLocaleString())}`);
-                console.log(`  🐙 GitHub Repos:    ${chalk.magenta(power.githubRepos.toLocaleString())}`);
-                console.log(chalk.gray('  -------------------------------------'));
-                console.log(`  💥 POWER SCORE:     ${chalk.yellow.bold(power.powerScore.toLocaleString())}`);
-                console.log(chalk.gray('  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n'));
-            } catch (e: any) {
-                spin.fail(chalk.red(`Failed: ${e.message}\n`));
-            }
-            continue;
-        }
-
-        if (userMessage.startsWith('/roast') || userMessage.startsWith('/review')) {
-            const isRoast = userMessage.startsWith('/roast');
-            const parts = userMessage.split(' ');
-            if (parts.length < 2) {
-                console.log(chalk.red(`\n[✖] Usage: /${isRoast ? 'roast' : 'review'} <username>\n`));
-                continue;
-            }
-            const targetUsername = parts[1].replace('@', '').trim();
-            const spin = ora(chalk.cyan(isRoast ? 'Heating up the newton...' : 'Newton is reviewing your profile...')).start();
-            try {
-                const response = await generateProfileReview(targetUsername, isRoast ? 'roast' : 'review');
-                spin.stop();
-                console.log('\n' + chalk.yellow.bold(`      🔥   PROFILE ${isRoast ? 'ROAST' : 'REVIEW'}   🔥`));
-                console.log(chalk.gray('  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n'));
-                let formatted = response
-                    .replace(/\*\*(.*?)\*\*/gs, (_, content) => chalk.whiteBright.bold(content))
-                    .replace(/### (.*?)$/gm, (_, content) => chalk.cyanBright.bold(content))
-                    .replace(/## (.*?)$/gm, (_, content) => chalk.cyanBright.bold(content))
-                    .replace(/# (.*?)$/gm, (_, content) => chalk.yellow.bold(content))
-                    .replace(/`(.*?)`/gs, (_, content) => chalk.bgGray.white(` ${content} `))
-                    .replace(/^\- (.*?)$/gm, (_, content) => `  ${chalk.red('○')} ${content}`);
-
-                console.log(formatted);
-                console.log(chalk.gray('\n  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n'));
-            } catch (e: any) {
-                spin.fail(chalk.red(`Failed: ${e.message}\n`));
+                    try {
+                        const status = report.grindReport.status === 'grinding' ? 'losing' : 'winning';
+                        const trashPrompt = `Generate a 1-sentence brutal, witty esports-style trash talk quote from NewtonClaw. User ${report.myStats.name} is ${status} against ${report.targetStats.name}. Be savage. 20 words max.`;
+                        const roast = await processUserMessage(user, trashPrompt, 'terminal');
+                        console.log(chalk.italic.gray(`\n"${roast.trim()}"`));
+                    } catch (e) { }
+                    console.log(chalk.gray('=========================================================\n'));
+                } catch (e: any) { scoutSpinner.fail(chalk.red(`\n[✖] Failed to calculate competition: ${e.message}`)); }
             }
             continue;
         }
